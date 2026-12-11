@@ -273,15 +273,18 @@ Status: **[in progress; first slice done on the emulator]**
 
 ## Phase 9 - Remote Context
 
-Status: **[planned]**
+Status: **[in progress; git state done on the emulator]**
 
 Goal: the things desktop Tether learns from the local machine, learned from the
 host over read-only exec channels. Nothing here touches the terminal stream,
 and nothing is installed on the host.
 
-- [planned] Git branch and dirty state per session
-  (`git status --porcelain=v2 --branch`), refreshed on demand and when the
-  session goes idle.
+- [done] Git branch and change count per session
+  (`git --no-optional-locks status --porcelain=v2 --branch`), read when the
+  session connects and each time the agent stops, at most every 10 seconds.
+  Shown on the session card, in the terminal header and in Details.
+- [planned] Refresh git state on demand, and show it for a second directory
+  when the agent works in a worktree.
 - [planned] Remote directory browser and recent directories in New Session.
 - [planned] Host check: which agent CLIs are installed, and their versions.
 - [planned] Chat browsers for Codex, Copilot and OpenCode, matching the Claude

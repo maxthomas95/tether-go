@@ -57,6 +57,13 @@ Known issues and tester support notes:
 
 ### Added
 
+- Git state per session. A connected session shows its working directory's
+  branch, how many files are changed, and how far it is ahead of or behind its
+  upstream, on its card, in the terminal header and in Details. It is read
+  with a read-only `git status` on a separate SSH exec channel when the
+  session connects and each time the agent stops; nothing is read from the
+  terminal and nothing is installed or written on the host. A directory that
+  is not a repository, or a host without git, shows nothing.
 - Session management:
   - **Details** (session **⋮** menu, or **Session details** in the terminal
     menu) shows how a session is launched and connected: status, endpoint,

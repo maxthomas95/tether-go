@@ -47,6 +47,7 @@ fun sessionDetailRows(
     add(SessionDetailRow("Host", session.endpointLabel, code = true))
     info?.hostKeyFingerprint?.let { add(SessionDetailRow("Host key", it, code = true)) }
     add(SessionDetailRow("Working directory", session.workingDir?.takeIf { it.isNotBlank() } ?: "Login directory (~)", code = true))
+    model.git?.let { add(SessionDetailRow("Git", it.label, code = true)) }
     add(
       SessionDetailRow(
         "Launch command",

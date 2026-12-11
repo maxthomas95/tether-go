@@ -189,6 +189,15 @@ Each session's **⋮** menu also has:
 **Restart** in the terminal's **⋮** menu reconnects in one step; a Claude
 session resumes its conversation.
 
+A connected session whose working directory is a git repository shows its
+branch and change count (for example `feat/pagination · 2 changed · ↑1`) on
+its card and in the terminal header. The app reads this with a read-only
+`git status` over a separate SSH channel when the session connects and each
+time the agent stops. It disappears when the session disconnects, because it
+can no longer be checked.
+
+![A session card and terminal header showing the branch and change count](docs/screenshots/sessions/git-status.png)
+
 | Session details | A duplicate with its own conversation |
 | --- | --- |
 | ![The session details sheet](docs/screenshots/sessions/details.png) | ![A duplicated session connected beside the original](docs/screenshots/sessions/duplicate.png) |

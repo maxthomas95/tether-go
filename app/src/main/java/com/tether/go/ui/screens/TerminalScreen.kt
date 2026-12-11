@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.res.ResourcesCompat
 import com.tether.go.R
 import com.tether.go.session.AttentionQueue
+import com.tether.go.session.GitSummary
 import com.tether.go.session.SessionManager
 import com.tether.go.session.SessionStatus
 import com.tether.go.session.SessionUiModel
@@ -154,8 +155,9 @@ fun TerminalHeader(
   val session = manager.sessionMetadata(sessionId)
   val sshState by manager.sshStateFor(sessionId).collectAsState()
   // The list model carries the passive detector's view (running, waiting, idle).
-  val status = switching.sessions.firstOrNull { it.session.id == sessionId }?.status
-    ?: sshState.toSessionStatus()
+  val model = switching.sessions.firstOrNull { it.session.id == sessionId }
+  val status = model?.status ?: sshState.toSessionStatus()
+  val git = model?.git
   val connected = sshState.phase == SshTerminalPhase.Connected || status == SessionStatus.Connecting
   val waitingElsewhere = AttentionQueue.waitingElsewhere(switching.sessions, switching.onScreen)
   var menuOpen by remember { mutableStateOf(false) }
@@ -207,7 +209,7 @@ fun TerminalHeader(
         )
       }
       Text(
-        text = subtitleFor(sshState, session?.endpointLabel),
+        text = subtitleFor(sshState, session?.endpointLabel, git),
         color = theme.textMuted,
         style = MaterialTheme.typography.labelMedium,
         maxLines = 1,
@@ -479,10 +481,13 @@ private fun rememberReconnect(
   )
 }
 
-private fun subtitleFor(state: SshTerminalState, endpoint: String?): String {
+private fun subtitleFor(state: SshTerminalState, endpoint: String?, git: GitSummary?): String {
   val hostKey = state.hostKey
   return when {
-    state.phase == SshTerminalPhase.Connected && hostKey != null -> "${endpoint ?: ""} · ${hostKey.sha256Fingerprint}"
+    // The branch leads: it is what tells two sessions on one host apart. The
+    // fingerprint is also in Session details, where it is never cut short.
+    state.phase == SshTerminalPhase.Connected && hostKey != null ->
+      listOfNotNull(git?.label, endpoint, hostKey.sha256Fingerprint).joinToString(" · ")
     // Surface the concrete failure reason (e.g. "Connection refused",
     // "Authentication failed…") rather than the generic status line.
     state.phase != SshTerminalPhase.Connected && !state.error.isNullOrBlank() -> state.error
