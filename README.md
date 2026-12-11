@@ -301,6 +301,7 @@ answering an agent without hunting through the on-screen keyboard.
 | [CHANGELOG.md](CHANGELOG.md) | Release notes, dry-run artifact details, and tester known issues |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Initial architecture direction and open decisions |
 | [docs/SSH_PTY_SPIKE_TESTING.md](docs/SSH_PTY_SPIKE_TESTING.md) | Manual validation notes for SSH, notifications, voice, lifecycle, and layouts |
+| [RELEASE.md](RELEASE.md) | How to cut a release, what the release workflow checks, and the required repository checks |
 | [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | Dry-run sideload candidate status and future release mechanics |
 | [docs/SONAR.md](docs/SONAR.md) | Android coverage, CI gates, and SonarQube Cloud setup |
 | [AGENTS.md](AGENTS.md) | Repository rules for coding agents and contributors |
