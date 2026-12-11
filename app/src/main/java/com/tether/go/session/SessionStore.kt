@@ -60,9 +60,19 @@ class SharedPreferencesSessionStore(
 
 // ── Encoding ──────────────────────────────────────────────────────────────
 
+// Record shapes that have shipped, by field count:
+//   14  original v1 record.
+//   15  one extra field, written by two different builds: either the mute flag
+//       ("true"/"false") or an app-managed tool session id. Told apart by value.
+//   16  mute flag + explicit resume id.
+//   17  mute flag + explicit resume id + app-managed tool session id (current).
 private const val LEGACY_FIELD_COUNT = 14
-private const val MUTE_FIELD_COUNT = 15
-private const val FIELD_COUNT = 16
+private const val SINGLE_EXTRA_FIELD_COUNT = 15
+private const val EXPLICIT_RESUME_FIELD_COUNT = 16
+private const val FIELD_COUNT = 17
+private const val MUTE_INDEX = 14
+private const val EXPLICIT_RESUME_INDEX = 15
+private const val TOOL_SESSION_INDEX = 16
 private const val LIST_SEPARATOR = "\n"
 private const val KV_SEPARATOR = "="
 
@@ -85,6 +95,7 @@ private fun List<Session>.encodeSessions(): String =
       s.updatedAtMillis.toString(),
       s.notificationsMuted.toString(),
       s.resumeToolSessionId.orEmpty(),
+      s.toolSessionId.orEmpty(),
     )
   }
 
@@ -101,12 +112,20 @@ private fun String?.decodeSessions(): List<Session> {
     val port = decoded[4].toIntOrNull() ?: return@mapNotNull null
     val createdAt = decoded[12].toLongOrNull() ?: return@mapNotNull null
     val updatedAt = decoded[13].toLongOrNull() ?: return@mapNotNull null
+    // A 15-field record carries either a mute flag or a tool session id in the
+    // same slot. A session id is never the literal "true"/"false", so the value
+    // says which build wrote it.
+    val singleExtra = decoded.getOrNull(MUTE_INDEX).takeIf { decoded.size == SINGLE_EXTRA_FIELD_COUNT }
+    val singleExtraIsToolSession = singleExtra != null && singleExtra.toBooleanStrictOrNull() == null
     // v1 records predating per-session controls had 14 fields and were unmuted.
-    val notificationsMuted = if (decoded.size == LEGACY_FIELD_COUNT) {
-      false
-    } else {
-      decoded[14].toBooleanStrictOrNull() ?: return@mapNotNull null
+    val notificationsMuted = when {
+      decoded.size == LEGACY_FIELD_COUNT || singleExtraIsToolSession -> false
+      else -> decoded[MUTE_INDEX].toBooleanStrictOrNull() ?: return@mapNotNull null
     }
+    val toolSessionId = when {
+      singleExtraIsToolSession -> singleExtra
+      else -> decoded.getOrNull(TOOL_SESSION_INDEX)
+    }?.takeIf { it.isNotBlank() }
     Session(
       id = decoded[0],
       label = decoded[1],
@@ -125,7 +144,12 @@ private fun String?.decodeSessions(): List<Session> {
       notificationsMuted = notificationsMuted,
       // Preserve nonempty invalid values for launch validation, never turn a
       // damaged explicit-resume configuration into a default/fresh launch.
-      resumeToolSessionId = if (decoded.size > MUTE_FIELD_COUNT) decoded[15].takeIf { it.isNotEmpty() } else null,
+      resumeToolSessionId = if (decoded.size >= EXPLICIT_RESUME_FIELD_COUNT) {
+        decoded[EXPLICIT_RESUME_INDEX].takeIf { it.isNotEmpty() }
+      } else {
+        null
+      },
+      toolSessionId = toolSessionId,
     )
   }.toList()
 }

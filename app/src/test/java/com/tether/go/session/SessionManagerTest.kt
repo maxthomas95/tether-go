@@ -6,7 +6,9 @@ import com.tether.go.cli.CliToolId
 import com.tether.go.ssh.SshAuthMaterial
 import org.connectbot.terminal.TerminalDimensions
 import com.tether.go.ssh.PreferenceBackedSshHostStore
+import com.tether.go.ssh.PreferenceBackedSshPasswordStore
 import com.tether.go.ssh.PreferenceBackedSshPrivateKeyStore
+import com.tether.go.ssh.SshStoredAuthResolver
 import com.tether.go.ssh.StringPreferenceStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -26,7 +28,7 @@ class SessionManagerTest {
     val manager = SessionManager(
       backgroundScope,
       PreferenceBackedSshHostStore(MapStore()),
-      PreferenceBackedSshPrivateKeyStore(MapStore()),
+      authResolver(),
       store,
       clock = { 300L },
     )
@@ -55,8 +57,8 @@ class SessionManagerTest {
     val session = sampleSession("first").copy(notificationsMuted = true, resumeToolSessionId = "native-id")
     val store = RecordingSessionStore(listOf(session))
     val hostStore = PreferenceBackedSshHostStore(MapStore())
-    val privateKeyStore = PreferenceBackedSshPrivateKeyStore(MapStore())
-    val manager = SessionManager(backgroundScope, hostStore, privateKeyStore, store, clock = { 400L })
+    val authResolver = authResolver()
+    val manager = SessionManager(backgroundScope, hostStore, authResolver, store, clock = { 400L })
     val notifier = RecordingNotifier()
     manager.notifier = notifier
     assertTrue(manager.isMuted(session.id))
@@ -69,7 +71,7 @@ class SessionManagerTest {
     assertEquals(session.updatedAtMillis, manager.sessionMetadata(session.id)?.updatedAtMillis)
     assertEquals(emptyList<String>(), notifier.canceled)
     assertEquals(emptyList<Session>(), notifier.notified)
-    val restored = SessionManager(backgroundScope, hostStore, privateKeyStore, store)
+    val restored = SessionManager(backgroundScope, hostStore, authResolver, store)
     assertFalse(restored.isMuted(session.id))
   }
 
@@ -80,7 +82,7 @@ class SessionManagerTest {
     val manager = SessionManager(
       backgroundScope,
       PreferenceBackedSshHostStore(MapStore()),
-      PreferenceBackedSshPrivateKeyStore(MapStore()),
+      authResolver(),
       store,
     )
     val notifier = RecordingNotifier()
@@ -104,7 +106,7 @@ class SessionManagerTest {
     val manager = SessionManager(
       backgroundScope,
       PreferenceBackedSshHostStore(MapStore()),
-      PreferenceBackedSshPrivateKeyStore(MapStore()),
+      authResolver(),
       store,
     )
     val notifier = RecordingNotifier()
@@ -127,7 +129,7 @@ class SessionManagerTest {
     val manager = SessionManager(
       backgroundScope,
       PreferenceBackedSshHostStore(MapStore()),
-      PreferenceBackedSshPrivateKeyStore(MapStore()),
+      authResolver(),
       store,
     )
 
@@ -144,7 +146,7 @@ class SessionManagerTest {
   fun invalidCreationDoesNotPersistAllocateTerminalOrOpenTransport() = runTest {
     val store = RecordingSessionStore(emptyList())
     val manager = SessionManager(backgroundScope, PreferenceBackedSshHostStore(MapStore()),
-      PreferenceBackedSshPrivateKeyStore(MapStore()), store)
+      authResolver(), store)
     val sample = sampleSession("draft")
     val draft = SessionDraft(sample.label, sample.hostId, sample.host, sample.port, sample.username,
       sample.cliTool, sample.customBinary, sample.workingDir, sample.flags, sample.env, sample.privateKeyId,
@@ -177,7 +179,7 @@ class SessionManagerTest {
     ).forEach { session ->
       val store = RecordingSessionStore(listOf(session))
       val manager = SessionManager(backgroundScope, PreferenceBackedSshHostStore(MapStore()),
-        PreferenceBackedSshPrivateKeyStore(MapStore()), store)
+        authResolver(), store)
       assertFalse(manager.reconnect(session.id, appearance(), size))
       // Password reconnect must follow the same preflight, not bypass it.
       manager.connectWithPassword(session.id, "unused", appearance(), size)
@@ -198,7 +200,7 @@ class SessionManagerTest {
       val session = sampleSession(tool.id).copy(cliTool = tool, resumeToolSessionId = "native-id")
       val store = RecordingSessionStore(listOf(session))
       val manager = SessionManager(backgroundScope, PreferenceBackedSshHostStore(MapStore()),
-        PreferenceBackedSshPrivateKeyStore(MapStore()), store, clock = { 300L })
+        authResolver(), store, clock = { 300L })
       // No stored credential in this fixture: preflight succeeds, auth stops it.
       assertFalse(manager.reconnect(session.id, appearance(), size))
       assertNull(manager.sshStateFor(session.id).value.error)
@@ -210,6 +212,59 @@ class SessionManagerTest {
       assertTrue(command.contains("'native-id'"))
       assertFalse(command.contains("--last") || command.contains("--continue") || command.contains("--session-id"))
     }
+  }
+
+  @Test
+  fun freshClaudeSessionsArePinnedUnlessTheLaunchAlreadySelectsAConversation() {
+    val draft = sampleDraft()
+    assertTrue(draft.shouldPinToolSession())
+    assertTrue(draft.copy(flags = listOf("--verbose", "--permission-mode plan", "--model opus")).shouldPinToolSession())
+
+    // One session selector per command line: never pin beside another one.
+    assertFalse(draft.copy(resumeToolSessionId = "native-id").shouldPinToolSession())
+    assertFalse(draft.copy(toolSessionId = "picked-from-chat-list").shouldPinToolSession())
+    assertFalse(draft.copy(flags = listOf("--continue")).shouldPinToolSession())
+    assertFalse(draft.copy(flags = listOf("--resume abc")).shouldPinToolSession())
+    assertFalse(draft.copy(flags = listOf("-c")).shouldPinToolSession())
+    // Flags that cannot be read as literal words might hide a selector.
+    assertFalse(draft.copy(flags = listOf("$(cat flags)")).shouldPinToolSession())
+    // Only Claude has a pin flag.
+    CliToolId.entries.filter { it != CliToolId.CLAUDE }.forEach { tool ->
+      assertFalse(draft.copy(cliTool = tool).shouldPinToolSession())
+    }
+  }
+
+  @Test
+  fun restoredPinnedSessionKeepsItsConversationIdThroughRenameAndMute() = runTest {
+    val session = sampleSession("pinned").copy(toolSessionId = "acea7208-d1f9-4c06-8350-657668b70f38")
+    val store = RecordingSessionStore(listOf(session))
+    val manager = SessionManager(backgroundScope, PreferenceBackedSshHostStore(MapStore()), authResolver(), store,
+      clock = { 300L })
+
+    manager.rename(session.id, "Renamed")
+    manager.setMuted(session.id, true)
+
+    val restored = store.loadSessions().single()
+    assertEquals(session.copy(label = "Renamed", updatedAtMillis = 300, notificationsMuted = true), restored)
+    assertEquals(
+      "claude --session-id acea7208-d1f9-4c06-8350-657668b70f38",
+      LaunchCommandBuilder.build(restored.launchProfile(resume = false)),
+    )
+    assertEquals(
+      "claude --resume acea7208-d1f9-4c06-8350-657668b70f38",
+      LaunchCommandBuilder.build(restored.launchProfile(resume = true)),
+    )
+  }
+
+  private fun authResolver() = SshStoredAuthResolver(
+    PreferenceBackedSshPrivateKeyStore(MapStore()),
+    PreferenceBackedSshPasswordStore(MapStore(), MapStore()),
+  )
+
+  private fun sampleDraft(): SessionDraft {
+    val sample = sampleSession("draft")
+    return SessionDraft(sample.label, sample.hostId, sample.host, sample.port, sample.username,
+      sample.cliTool, sample.customBinary, sample.workingDir, sample.flags, sample.env, sample.privateKeyId)
   }
 
   private fun appearance() = TerminalAppearance(Color.White, Color.Black, IntArray(16))

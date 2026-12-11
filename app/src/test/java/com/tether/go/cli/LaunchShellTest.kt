@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Execute only local fake CLIs under /bin/sh; no SSH, real agents or accounts. */
@@ -100,6 +101,9 @@ class LaunchShellTest {
   }
 
   private fun withFakeClis(test: (File, File) -> Unit) {
+    // These run the built command under a real POSIX shell. CI (Linux) has one;
+    // a Windows dev machine does not, so the cases are skipped there, not failed.
+    assumeTrue("Needs a POSIX /bin/sh", File("/bin/sh").canExecute())
     val root = Files.createTempDirectory("tether-launch-test").toFile()
     try {
       val cwd = File(root, "repo space 'quote' \$dollar;semi").also { assertTrue(it.mkdir()) }

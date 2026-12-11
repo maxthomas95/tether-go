@@ -2,6 +2,7 @@ package com.tether.go.session
 
 import com.tether.go.cli.CliToolId
 import com.tether.go.cli.LaunchProfile
+import com.tether.go.cli.ToolSessionLaunch
 
 /**
  * Lifecycle status of a phone-owned session, surfaced in the UI as a status
@@ -54,16 +55,34 @@ data class Session(
   val createdAtMillis: Long,
   val updatedAtMillis: Long,
   val notificationsMuted: Boolean = false,
+  /**
+   * A native session id the user asked to resume explicitly. It always
+   * launches with the CLI's resume selector and never falls back to starting
+   * a new conversation. Takes precedence over [toolSessionId].
+   */
   val resumeToolSessionId: String? = null,
+  /**
+   * CLI-native conversation id (a Claude session UUID) the app manages for
+   * this session: pinned on a fresh launch, or picked from a host's chat list,
+   * so a reconnect continues the same conversation instead of starting a new
+   * one. Null for tools/sessions without one.
+   */
+  val toolSessionId: String? = null,
 ) {
   val endpointLabel: String get() = "$username@$host:$port"
 
-  fun launchProfile(): LaunchProfile = LaunchProfile(
+  /**
+   * [resume] picks `--resume <id>` over pinning a fresh conversation id for
+   * the app-managed [toolSessionId]. An explicit [resumeToolSessionId] always
+   * resumes, whatever [resume] says.
+   */
+  fun launchProfile(resume: Boolean = false): LaunchProfile = LaunchProfile(
     cliTool = cliTool,
     customBinary = customBinary,
     workingDir = workingDir,
     flags = flags,
     env = env,
     resumeToolSessionId = resumeToolSessionId,
+    toolSession = toolSessionId?.let { ToolSessionLaunch(id = it, resume = resume) },
   )
 }

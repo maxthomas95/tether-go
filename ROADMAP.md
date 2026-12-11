@@ -147,11 +147,15 @@ Goal: improve the phone-owned experience before adding shared-session backends.
 
 - [planned] Better session lifecycle controls and clearer reconnect failure
   recovery.
+- [done] Claude transcript picker per saved host: browse and resume remote
+  Claude Code chats through a read-only exec side channel, plus
+  reconnect-resumes-conversation via pinned `--session-id`.
 - [done] Explicit-ID CLI-native command helpers for Claude, Codex, Copilot, and
   OpenCode, with Default / manual compatibility and fail-closed validation.
   These do not discover history or synchronize desktop sessions.
-- [planned] History discovery/capture and transcript pickers, without parsing or
-  replacing the terminal stream; no implicit latest/last or missing-ID fallback.
+- [planned] Transcript pickers for Codex, Copilot, and OpenCode, without parsing
+  or replacing the terminal stream; no implicit latest/last or missing-ID
+  fallback for an explicit resume.
 - [done] Guided New Session model (Claude/OpenCode/Codex), agent (OpenCode),
   native remote profile and reasoning effort (Codex) controls, with safe free-form
   identifiers, conservative manual-selector conflicts, and existing flag storage.

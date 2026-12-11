@@ -2,7 +2,10 @@ package com.tether.go.settings
 
 import android.content.Context
 
-/** Phone-local app preferences. Launch defaults are saved only on explicit user intent. */
+/**
+ * Phone-local app preferences: theme, terminal font size, notifications, and
+ * chat launch flags. Launch defaults are saved only on explicit user intent.
+ */
 class SettingsStore(context: Context) {
   private val prefs = context.applicationContext
     .getSharedPreferences("tether_go_settings", Context.MODE_PRIVATE)
@@ -27,6 +30,14 @@ class SettingsStore(context: Context) {
     prefs.edit().putBoolean(KEY_NOTIFICATIONS, enabled).apply()
   }
 
+  /** Claude flags applied when resuming or starting chats from a host's chat list. */
+  fun chatLaunchFlags(): Set<String> =
+    prefs.getStringSet(KEY_CHAT_LAUNCH_FLAGS, null)?.toSet() ?: emptySet()
+
+  fun setChatLaunchFlags(flags: Set<String>) {
+    prefs.edit().putStringSet(KEY_CHAT_LAUNCH_FLAGS, flags).apply()
+  }
+
   companion object {
     const val DEFAULT_THEME = "mocha"
     const val DEFAULT_FONT_SIZE = 13
@@ -35,5 +46,6 @@ class SettingsStore(context: Context) {
     private const val KEY_THEME = "theme"
     private const val KEY_FONT_SIZE = "font_size"
     private const val KEY_NOTIFICATIONS = "notifications_enabled"
+    private const val KEY_CHAT_LAUNCH_FLAGS = "chat_launch_flags"
   }
 }

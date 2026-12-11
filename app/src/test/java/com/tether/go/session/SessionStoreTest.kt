@@ -82,7 +82,7 @@ class SessionStoreTest {
     assertEquals(session, restored)
     assertFalse(restored.notificationsMuted)
     store.upsertSession(restored.copy(notificationsMuted = true))
-    assertEquals(16, backing.getValue("session_records_v1").split('\t').size)
+    assertEquals(17, backing.getValue("session_records_v1").split('\t').size)
     assertEquals(session.copy(notificationsMuted = true), store.loadSessions().single())
   }
 
@@ -110,17 +110,61 @@ class SessionStoreTest {
     assertEquals(session, store.loadSessions().single())
     assertNull(store.loadSessions().single().resumeToolSessionId)
     store.upsertSession(store.loadSessions().single().copy(label = "Renamed"))
-    assertEquals(16, backing.getValue("session_records_v1").split('\t').size)
+    assertEquals(17, backing.getValue("session_records_v1").split('\t').size)
     assertEquals(session.copy(label = "Renamed"), store.loadSessions().single())
   }
 
   @Test
-  fun sixteenFieldsPreserveNativeIdFlagsEnvironmentMuteAndTimestamps() {
+  fun loadsFifteenFieldRecordsThatStoredAToolSessionIdInsteadOfAMuteFlag() {
+    // Builds with chat resume but without per-session mute wrote the tool
+    // session id as the 15th field. It must not be read as a broken mute flag.
+    val toolSessionId = "acea7208-d1f9-4c06-8350-657668b70f38"
+    listOf(toolSessionId, "").forEach { stored ->
+      val backing = mutableMapOf<String, String>()
+      val store = PreferenceBackedSessionStore(MapStore(backing))
+      store.upsertSession(sampleSession())
+      val encodedId = Base64.getUrlEncoder().withoutPadding().encodeToString(stored.toByteArray(Charsets.UTF_8))
+      backing["session_records_v1"] =
+        (backing.getValue("session_records_v1").split('\t').take(14) + encodedId).joinToString("\t")
+
+      val restored = store.loadSessions().single()
+      assertEquals(sampleSession().copy(toolSessionId = stored.ifEmpty { null }), restored)
+      assertFalse(restored.notificationsMuted)
+      assertNull(restored.resumeToolSessionId)
+    }
+  }
+
+  @Test
+  fun loadsSixteenFieldRecordsWithMuteAndExplicitResumeButNoToolSessionId() {
+    val backing = mutableMapOf<String, String>()
+    val store = PreferenceBackedSessionStore(MapStore(backing))
+    val session = sampleSession().copy(resumeToolSessionId = "native-id", notificationsMuted = true)
+    store.upsertSession(session)
+    backing["session_records_v1"] = backing.getValue("session_records_v1").split('\t').take(16).joinToString("\t")
+
+    assertEquals(session, store.loadSessions().single())
+    assertNull(store.loadSessions().single().toolSessionId)
+  }
+
+  @Test
+  fun currentRecordKeepsExplicitResumeAndToolSessionIdsApart() {
+    val backing = mutableMapOf<String, String>()
+    val store = PreferenceBackedSessionStore(MapStore(backing))
+    val pinned = sampleSession(id = "pinned", updatedAt = 300).copy(toolSessionId = "pin-id")
+    val explicit = sampleSession(id = "explicit").copy(resumeToolSessionId = "explicit-id", notificationsMuted = true)
+    store.upsertSession(pinned)
+    store.upsertSession(explicit)
+
+    assertEquals(listOf(pinned, explicit), PreferenceBackedSessionStore(MapStore(backing)).loadSessions())
+  }
+
+  @Test
+  fun currentRecordPreservesNativeIdFlagsEnvironmentMuteAndTimestamps() {
     val backing = mutableMapOf<String, String>()
     val store = PreferenceBackedSessionStore(MapStore(backing))
     val session = sampleSession().copy(resumeToolSessionId = "native-'id", notificationsMuted = true)
     store.upsertSession(session)
-    assertEquals(16, backing.getValue("session_records_v1").split('\t').size)
+    assertEquals(17, backing.getValue("session_records_v1").split('\t').size)
     assertEquals(session, store.loadSessions().single())
     assertEquals("native-'id", store.loadSessions().single().launchProfile().resumeToolSessionId)
     store.upsertSession(session.copy(label = "Renamed", notificationsMuted = false))
@@ -141,7 +185,7 @@ class SessionStoreTest {
       val command = LaunchCommandBuilder.build(session.launchProfile())
       PreferenceBackedSessionStore(MapStore(backing)).upsertSession(session)
       val restored = PreferenceBackedSessionStore(MapStore(backing)).loadSessions().single()
-      assertEquals(16, backing.getValue("session_records_v1").split('\t').size)
+      assertEquals(17, backing.getValue("session_records_v1").split('\t').size)
       assertEquals(session, restored)
       assertEquals(flags, restored.flags)
       assertEquals(command, LaunchCommandBuilder.build(restored.launchProfile()))
@@ -175,7 +219,7 @@ class SessionStoreTest {
       defaults.clear(tool)
       val restored = PreferenceBackedSessionStore(MapStore(sessionBacking)).loadSessions().single()
       assertEquals(session, restored)
-      assertEquals(16, sessionBacking.getValue("session_records_v1").split('\t').size)
+      assertEquals(17, sessionBacking.getValue("session_records_v1").split('\t').size)
       assertEquals(command, LaunchCommandBuilder.build(restored.launchProfile()))
     } }
   }
@@ -217,6 +261,25 @@ class SessionStoreTest {
 
     val afterDelete = store.deleteSession("b")
     assertEquals(listOf("a"), afterDelete.map { it.id })
+  }
+
+  @Test
+  fun roundTripsToolSessionId() {
+    val backing = mutableMapOf<String, String>()
+    val session = sampleSession().copy(toolSessionId = "acea7208-d1f9-4c06-8350-657668b70f38")
+    PreferenceBackedSessionStore(MapStore(backing)).upsertSession(session)
+    assertEquals(listOf(session), PreferenceBackedSessionStore(MapStore(backing)).loadSessions())
+  }
+
+  @Test
+  fun loadsLegacyRecordsWithoutToolSessionId() {
+    val backing = mutableMapOf<String, String>()
+    PreferenceBackedSessionStore(MapStore(backing)).upsertSession(sampleSession())
+    // Drop the trailing tool-session field to reproduce a record written before it existed.
+    backing.replaceAll { _, value -> value.substringBeforeLast('\t') }
+
+    val restored = PreferenceBackedSessionStore(MapStore(backing)).loadSessions()
+    assertEquals(listOf(sampleSession()), restored)
   }
 
   private class MapStore(

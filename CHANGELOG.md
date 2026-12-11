@@ -8,6 +8,17 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
 
 ### Added
 
+- Browse and resume Claude Code chats on a saved host. A host's chat list reads
+  the CLI's own transcripts (`~/.claude/projects`) over a separate SSH exec
+  channel, groups conversations by project with title, last prompt, and age,
+  and opens a terminal running `claude --resume <id>` in the right directory.
+  Each project also has "New chat", and Claude launch flags can be toggled.
+- Add / edit host screen with a nickname and optional saved password
+  (Android Keystore-encrypted). The home screen shows saved hosts as quick
+  entry points to their chats.
+- New Claude sessions are pinned with `--session-id`, so reconnecting after a
+  dropped connection resumes the same conversation when its transcript exists.
+
 - Guided New Session settings: Claude model; OpenCode model and agent; Codex
   model, native remote profile reference, and free-form reasoning effort.
   Active fields validate safe identifiers and reject overlapping manual
@@ -21,9 +32,10 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
   validation, and a saved-configuration indicator. **Default / manual** retains
   raw flags and shell behavior; Custom has no guided resume mode. No remote
   history discovery, latest-session lookup, or desktop synchronization is added.
-- Saved explicit resume IDs survive restart, rename, mute, and reconnect in a
-  sixteenth metadata field. Fourteen-/fifteen-field records retain their prior
-  mute/default-launch behavior. Invalid launch intent fails before save/connect,
+- Saved explicit resume IDs survive restart, rename, mute, and reconnect.
+  Session records now carry the mute flag, the explicit resume ID, and the
+  app-managed conversation ID as separate fields; records written by earlier
+  builds (14, 15, or 16 fields) still load with their prior behavior. Invalid launch intent fails before save/connect,
   and invalid restored configurations surface an error rather than launching.
 
 - Explicit Android 13+ notification permission action in Settings, with an

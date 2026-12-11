@@ -23,6 +23,22 @@ object NativeResume {
     }
   }
 
+  /**
+   * Whether manual flags might already choose a conversation (`--resume`,
+   * `--continue`, ...), in which case the app must not add its own selector.
+   * Flags that cannot be read as literal words count as "might": guessing
+   * wrong would put two selectors on one command line.
+   */
+  fun mayHaveSessionSelector(tool: CliToolId, rawFlags: List<String>): Boolean {
+    if (rawFlags.all { it.isBlank() }) return false
+    val args = try {
+      PosixLiteralArguments.parse(rawFlags.joinToString(" "))
+    } catch (_: IllegalArgumentException) {
+      return true
+    }
+    return hasConflicts(tool, args)
+  }
+
   /** Kept separate so unrelated argument errors do not mark the ID field. */
   fun validateSessionId(sessionId: String) {
     require(sessionId.isNotBlank()) { "Enter the full native session ID to resume." }
