@@ -146,6 +146,13 @@ Known issues and tester support notes:
   attempts, used to open the PTY, and re-sent if it changed while connecting,
   so reconnecting and folding or unfolding keep the two in step.
 
+- Reconnecting a Claude session resumes its conversation again. The check for
+  an existing transcript runs on a second channel of the live connection, and
+  the SSH library in use could not open one while the shell channel was open:
+  every reconnect waited ten seconds and then started Claude with a
+  `--session-id` that was already taken. The SSH library is updated from 0.3.0
+  to 0.6.12, which multiplexes channels.
+
 - Codex explicit resume recognizes profile/config option values (including
   short attached forms) rather than mistaking values named `resume` or `fork`
   for competing subcommands. Real selectors still fail closed.

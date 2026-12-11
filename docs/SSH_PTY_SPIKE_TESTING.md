@@ -16,7 +16,7 @@ reachable SSH host.
 
 - Renderer: ConnectBot `termlib`, the native Compose/libvterm renderer selected
   in PR #4.
-- SSH: ConnectBot `cbssh`, published as `org.connectbot.sshlib:sshlib:0.3.0`.
+- SSH: ConnectBot `cbssh`, published as `org.connectbot.sshlib:sshlib:0.6.12`.
 - `cbssh` is viable for this spike because it supports password and public-key
   auth, host-key verification callbacks, session channels, `requestPty`,
   `requestShell`, raw stdout/stderr channels, stdin writes, and window-change

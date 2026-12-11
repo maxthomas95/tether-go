@@ -254,7 +254,7 @@ The preferred first spike is Kotlin + Jetpack Compose with native SSH and
 terminal libraries.
 
 - ConnectBot `cbssh` is viable and selected for SSH. The current published
-  artifact is `org.connectbot.sshlib:sshlib:0.3.0`, while the older
+  artifact is `org.connectbot.sshlib:sshlib:0.6.12`, while the older
   `org.connectbot:sshlib` artifact is not used for this spike.
 - ConnectBot `termlib` remains selected for terminal rendering.
 - The app keeps the terminal data path byte-preserving: SSH stdout/stderr chunks
