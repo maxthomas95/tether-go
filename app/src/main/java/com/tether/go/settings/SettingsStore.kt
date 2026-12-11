@@ -51,6 +51,13 @@ class SettingsStore(context: Context) {
     prefs.edit().putBoolean(KEY_SIDEBAR_COLLAPSED, collapsed).apply()
   }
 
+  /** Host groups the user folded away in the session list. */
+  fun collapsedHosts(): Set<String> = prefs.getStringSet(KEY_COLLAPSED_HOSTS, emptySet()).orEmpty().toSet()
+
+  fun setCollapsedHosts(hosts: Set<String>) {
+    prefs.edit().putStringSet(KEY_COLLAPSED_HOSTS, hosts.toSet()).apply()
+  }
+
   /** Claude flags applied when resuming or starting chats from a host's chat list. */
   fun chatLaunchFlags(): Set<String> =
     prefs.getStringSet(KEY_CHAT_LAUNCH_FLAGS, null)?.toSet() ?: emptySet()
@@ -71,5 +78,6 @@ class SettingsStore(context: Context) {
     private const val KEY_SIDEBAR_COLLAPSED = "sidebar_collapsed"
     private const val KEY_QUICK_BAR_SECOND_ROW = "quick_bar_second_row"
     private const val KEY_TERMINAL_CLIPBOARD = "terminal_clipboard"
+    private const val KEY_COLLAPSED_HOSTS = "collapsed_hosts"
   }
 }

@@ -251,16 +251,23 @@ Goal: answering an agent takes one or two taps, in any posture.
 
 ## Phase 8 - Session Management
 
-Status: **[planned]**
+Status: **[in progress; first slice done on the emulator]**
 
-- [planned] Group by host, then by working directory, with collapsible groups.
-- [planned] Group actions: reconnect all, disconnect all, remove ended.
-- [planned] Duplicate a session (same host, CLI, directory and flags; new
-  conversation).
-- [planned] Session details sheet: launch command, flags, environment variable
-  names (never values), host-key fingerprint, conversation id, PTY size,
-  connected-since.
-- [planned] Restart: disconnect and reconnect in one action.
+- [done] Host groups fold away and stay folded; a folded group still says how
+  many sessions it holds and how many are live. Waiting sessions keep showing
+  under "Needs you".
+- [done] Group actions: disconnect all, and remove ended (with a
+  confirmation).
+- [done] Duplicate a session (same host, credential, CLI, directory, flags
+  and environment; its own conversation).
+- [done] Session details sheet: launch command, flags, environment variable
+  names (never values), host-key fingerprint, conversation id, PTY size and
+  how long it has been connected.
+- [done] Restart: reconnect in one action from the terminal menu; a Claude
+  session resumes its conversation.
+- [planned] Group by working directory inside a host.
+- [planned] Reconnect all. Each session may need its own credential unlock or
+  password, so this needs a queue, not a loop.
 - [planned] Clearer reconnect failures, with the saved credential used
   automatically when one exists.
 

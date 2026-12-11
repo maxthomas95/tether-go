@@ -57,6 +57,20 @@ Known issues and tester support notes:
 
 ### Added
 
+- Session management:
+  - **Details** (session **⋮** menu, or **Session details** in the terminal
+    menu) shows how a session is launched and connected: status, endpoint,
+    host-key fingerprint, working directory, launch command, flags,
+    conversation id, terminal size and time connected. Environment variables
+    are listed by name only; their values are never shown, including inside
+    the launch command.
+  - **Duplicate** saves a copy with the same host, credential, CLI,
+    directory, flags and environment and connects it. The copy gets its own
+    conversation: an explicit resume id is not copied.
+  - **Restart** in the terminal menu reconnects a session in one step.
+  - Host groups in the session list fold away (tap the host name) and stay
+    folded across restarts. Each group has **Disconnect all** and
+    **Remove ended…**, which asks first.
 - Faster answers from the terminal:
   - The quick bar has a second row (the "⋯" key hides it, and the choice is
     remembered): sticky Ctrl, Alt and Shift, Tab, arrows, PgUp, PgDn, Home,

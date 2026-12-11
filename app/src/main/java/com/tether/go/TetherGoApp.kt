@@ -554,6 +554,22 @@ private fun ScreenContent(
       onRemove = { manager.removeSession(it) },
       onSetMuted = { id, muted -> manager.setMuted(id, muted) },
       canReconnect = { manager.canReconnectSilently(it) },
+      onDuplicate = { id ->
+        manager.duplicate(id)?.let { copyId ->
+          nav.openSession(copyId)
+          // Connect straight away when a saved credential allows it; a
+          // password session shows its password prompt instead.
+          if (manager.canReconnectSilently(copyId)) {
+            withCredentials {
+              ensureForeground()
+              manager.reconnect(copyId, appearanceFor(theme), DEFAULT_TERMINAL_SIZE)
+            }
+          }
+        }
+      },
+      runtimeInfo = { manager.runtimeInfo(it) },
+      onDisconnectHost = { manager.disconnectHost(it) },
+      onRemoveEnded = { manager.removeEnded(it) },
       query = sessionListQuery,
       onQueryChange = onSessionListQueryChange,
       hosts = service.hostStore.loadHosts(),

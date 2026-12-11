@@ -37,18 +37,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tether.go.session.AttentionQueue
+import com.tether.go.settings.SettingsStore
 import com.tether.go.session.SessionListFilter
 import com.tether.go.session.SessionListQuery
+import com.tether.go.session.SessionRuntimeInfo
 import com.tether.go.session.SessionStatus
 import com.tether.go.session.SessionUiModel
 import com.tether.go.ssh.SshHostRecord
 import com.tether.go.ui.branding.TetherLogo
 import com.tether.go.ui.components.CliToolChip
+import com.tether.go.ui.components.SessionDetailsSheet
 import com.tether.go.ui.components.StatusDot
 import com.tether.go.ui.components.TetherTopBar
 import com.tether.go.ui.components.TopBarTextAction
@@ -85,9 +89,18 @@ fun SessionListScreen(
   onAddHost: () -> Unit = {},
   selectedSessionIds: Set<String> = emptySet(),
   onCollapseSidebar: (() -> Unit)? = null,
+  onDuplicate: (String) -> Unit = {},
+  runtimeInfo: (String) -> SessionRuntimeInfo? = { null },
+  onDisconnectHost: (String) -> Unit = {},
+  onRemoveEnded: (String) -> Unit = {},
 ) {
   val theme = LocalTetherTheme.current
+  val context = LocalContext.current
+  val settings = remember(context) { SettingsStore(context) }
+  var collapsedHosts by remember { mutableStateOf(settings.collapsedHosts()) }
   var renameTarget by remember { mutableStateOf<SessionUiModel?>(null) }
+  var detailsId by remember { mutableStateOf<String?>(null) }
+  var removeEndedHost by remember { mutableStateOf<String?>(null) }
   val visibleSessions = remember(sessions, query) {
     query.search(sessions, session = { it.session }, status = { it.status })
   }
@@ -161,6 +174,8 @@ fun SessionListScreen(
             onReconnect = { onReconnect(model.session.id) },
             onRemove = { onRemove(model.session.id) },
             onToggleMuted = { onSetMuted(model.session.id, !model.session.notificationsMuted) },
+            onShowDetails = { detailsId = model.session.id },
+            onDuplicate = { onDuplicate(model.session.id) },
           )
         }
         LazyColumn(
@@ -173,20 +188,62 @@ fun SessionListScreen(
             items(needsYou, key = { it.session.id }) { model -> sessionCard(model) }
           }
           groups.forEach { (host, hostSessions) ->
+            val collapsed = host != null && host in collapsedHosts
             if (host != null) {
               item(key = "header-$host") {
                 SessionGroupHeader(
                   host = host,
                   activeCount = hostSessions.count { it.status.isLive },
                   total = hostSessions.size,
+                  collapsed = collapsed,
+                  onToggleCollapsed = {
+                    collapsedHosts = if (collapsed) collapsedHosts - host else collapsedHosts + host
+                    settings.setCollapsedHosts(collapsedHosts)
+                  },
+                  onDisconnectAll = { onDisconnectHost(host) },
+                  onRemoveEnded = { removeEndedHost = host },
                 )
               }
             }
-            items(hostSessions, key = { it.session.id }) { model -> sessionCard(model) }
+            if (!collapsed) {
+              items(hostSessions, key = { it.session.id }) { model -> sessionCard(model) }
+            }
           }
         }
       }
     }
+  }
+
+  // Looked up live so the sheet follows status changes and closes if the
+  // session is removed.
+  detailsId?.let { id ->
+    val model = sessions.firstOrNull { it.session.id == id }
+    if (model == null) {
+      detailsId = null
+    } else {
+      SessionDetailsSheet(model = model, runtimeInfo = { runtimeInfo(id) }, onDismiss = { detailsId = null })
+    }
+  }
+
+  removeEndedHost?.let { host ->
+    val ended = sessions.count { it.session.host == host && !it.status.isLive }
+    AlertDialog(
+      onDismissRequest = { removeEndedHost = null },
+      title = { Text("Remove ended sessions?") },
+      text = {
+        Text(
+          "This removes $ended saved ${if (ended == 1) "session" else "sessions"} on $host that " +
+            "${if (ended == 1) "is" else "are"} not connected. Nothing on the host is touched, " +
+            "and conversations can still be resumed from the host's chat list.",
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { onRemoveEnded(host); removeEndedHost = null }) {
+          Text("Remove", color = theme.statusDead)
+        }
+      },
+      dismissButton = { TextButton(onClick = { removeEndedHost = null }) { Text("Cancel") } },
+    )
   }
 
   renameTarget?.let { target ->
@@ -350,29 +407,93 @@ private fun NeedsYouHeader(count: Int) {
   }
 }
 
+/** What a host group's header says about its sessions. */
+internal fun groupSummary(activeCount: Int, total: Int, collapsed: Boolean): String = when {
+  // A folded group hides its cards, so the header carries both numbers.
+  collapsed && activeCount > 0 -> "$total ${if (total == 1) "session" else "sessions"} · $activeCount active"
+  collapsed -> "$total saved"
+  activeCount > 0 -> "$activeCount active"
+  else -> "$total saved"
+}
+
 @Composable
-private fun SessionGroupHeader(host: String, activeCount: Int, total: Int) {
+private fun SessionGroupHeader(
+  host: String,
+  activeCount: Int,
+  total: Int,
+  collapsed: Boolean,
+  onToggleCollapsed: () -> Unit,
+  onDisconnectAll: () -> Unit,
+  onRemoveEnded: () -> Unit,
+) {
   val theme = LocalTetherTheme.current
+  var menuOpen by remember { mutableStateOf(false) }
+  val endedCount = total - activeCount
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(top = 8.dp, bottom = 2.dp),
+      .padding(top = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(
-      text = host.uppercase(),
-      color = theme.textSecondary,
-      style = MaterialTheme.typography.labelMedium,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
-    )
-    Text(
-      text = if (activeCount > 0) "$activeCount active" else "$total saved",
-      color = theme.textMuted,
-      style = MaterialTheme.typography.labelSmall,
-    )
+    Row(
+      modifier = Modifier
+        .weight(1f)
+        .clip(RoundedCornerShape(8.dp))
+        .clickable(
+          onClickLabel = if (collapsed) "Show sessions on $host" else "Hide sessions on $host",
+          onClick = onToggleCollapsed,
+        )
+        .padding(vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = if (collapsed) "▸" else "▾",
+        color = theme.textMuted,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.width(18.dp),
+      )
+      Text(
+        text = host.uppercase(),
+        color = theme.textSecondary,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Text(
+        text = groupSummary(activeCount, total, collapsed),
+        color = theme.textMuted,
+        style = MaterialTheme.typography.labelSmall,
+      )
+    }
+    Box {
+      Text(
+        text = "⋮",
+        color = theme.textMuted,
+        fontSize = 18.sp,
+        modifier = Modifier
+          .clip(RoundedCornerShape(8.dp))
+          .clickable(onClickLabel = "Actions for sessions on $host") { menuOpen = true }
+          .padding(horizontal = 10.dp, vertical = 4.dp),
+      )
+      DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenuItem(
+          text = { Text(if (collapsed) "Show sessions" else "Hide sessions") },
+          onClick = { menuOpen = false; onToggleCollapsed() },
+        )
+        DropdownMenuItem(
+          text = { Text("Disconnect all") },
+          enabled = activeCount > 0,
+          onClick = { menuOpen = false; onDisconnectAll() },
+        )
+        DropdownMenuItem(
+          text = { Text("Remove ended…", color = if (endedCount > 0) theme.statusDead else theme.textMuted) },
+          enabled = endedCount > 0,
+          onClick = { menuOpen = false; onRemoveEnded() },
+        )
+      }
+    }
   }
 }
 
@@ -386,6 +507,8 @@ private fun SessionCard(
   onReconnect: () -> Unit,
   onRemove: () -> Unit,
   onToggleMuted: () -> Unit,
+  onShowDetails: () -> Unit,
+  onDuplicate: () -> Unit,
   selected: Boolean = false,
 ) {
   val theme = LocalTetherTheme.current
@@ -465,6 +588,8 @@ private fun SessionCard(
       onReconnect = onReconnect,
       onRemove = onRemove,
       onToggleMuted = onToggleMuted,
+      onShowDetails = onShowDetails,
+      onDuplicate = onDuplicate,
     )
   }
 }
@@ -479,6 +604,8 @@ private fun SessionCardMenu(
   onReconnect: () -> Unit,
   onRemove: () -> Unit,
   onToggleMuted: () -> Unit,
+  onShowDetails: () -> Unit,
+  onDuplicate: () -> Unit,
 ) {
   val theme = LocalTetherTheme.current
   var expanded by remember { mutableStateOf(false) }
@@ -495,8 +622,16 @@ private fun SessionCardMenu(
     )
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
       DropdownMenuItem(
+        text = { Text("Details") },
+        onClick = { expanded = false; onShowDetails() },
+      )
+      DropdownMenuItem(
         text = { Text("Rename") },
         onClick = { expanded = false; onRename() },
+      )
+      DropdownMenuItem(
+        text = { Text("Duplicate") },
+        onClick = { expanded = false; onDuplicate() },
       )
       DropdownMenuItem(
         text = { Text(if (notificationsMuted) "Unmute notifications" else "Mute notifications") },
