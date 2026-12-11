@@ -45,12 +45,15 @@ ime_shown() { "$ADB" shell dumpsys input_method | grep -q "mInputShown=true"; }
 # keyboard open it leaves the app.
 hide_ime() { if ime_shown; then "$ADB" shell input keyevent 4; sleep 1; fi; }
 
+keyguard_up() { "$ADB" shell dumpsys window | grep -q "isKeyguardShowing=true"; }
 unlock_device() {
   "$ADB" shell input keyevent KEYCODE_WAKEUP; sleep 1
-  if "$ADB" shell dumpsys window | grep -q "isKeyguardShowing=true"; then
-    "$ADB" shell input keyevent 82; sleep 1
-    "$ADB" shell input text "$RIG_PIN"; "$ADB" shell input keyevent 66; sleep 3
-  fi
+  keyguard_up || return 0
+  "$ADB" shell input keyevent 82; sleep 1
+  # Menu alone dismisses a keyguard that is not asking for the PIN; typing the
+  # PIN then would send it to whatever is on screen (a terminal, usually).
+  keyguard_up || return 0
+  "$ADB" shell input text "$RIG_PIN"; "$ADB" shell input keyevent 66; sleep 3
 }
 # Answer the app's "Unlock saved SSH credentials" system prompt if it is up.
 unlock_if_prompted() {
