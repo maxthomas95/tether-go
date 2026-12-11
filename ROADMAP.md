@@ -101,43 +101,59 @@ Goal: make the implemented app dependable enough for a first sideloaded v0.1.
 - [done] Settings toggle for session notifications.
 - [done] Push-to-talk voice input that types final speech recognition text into
   PTY stdin.
-- [planned] Add Android 13+ runtime notification-permission request/status UX so
+- [done] Add Android 13+ runtime notification-permission request/status UX so
   session pings are not silently disabled by the platform permission state.
 - [in progress] Device validation for notification permission behavior,
   notification tap routing, foreground-service lifecycle, and swipe-away
   teardown.
 - [in progress] Device validation for voice input permissions, unavailable
-  recognizer handling, transcript insertion, and terminal focus behavior.
-- [planned] Update `docs/SSH_PTY_SPIKE_TESTING.md` with release-candidate manual
+  recognizer handling, transcript insertion, and terminal focus behavior. Current
+  dry-run found unusable transcript quality.
+- [in progress] Fix terminal rendering/scrollback quality found during a live
+  VM-backed Codex dry run.
+- [done] Update `docs/SSH_PTY_SPIKE_TESTING.md` with release-candidate manual
   checks for notifications, voice, lifecycle, and foldable/tablet layout.
-- [planned] Refresh release checklist for unsigned debug artifact distribution.
-- [planned] Confirm lint/test/assemble checks on the release-candidate branch.
+- [done] Refresh release checklist for debug-signed artifact distribution.
+- [done] Confirm lint/test/assemble checks on the release-candidate branch.
 
 Exit gate:
 
-- [planned] A debug APK artifact can be sideloaded and tested against a real SSH
-  host with password auth, private-key auth, host-key TOFU, terminal resize,
-  app backgrounding, notification pings, notification tap-to-session, and voice
-  input.
+- [in progress] A debug APK artifact can be sideloaded and tested against a
+  real SSH host with password auth, private-key auth, host-key TOFU, terminal
+  resize, app backgrounding, notification pings, notification tap-to-session,
+  and voice input. The current dry run found terminal rendering/scrollback and
+  voice transcript quality blockers before this gate can close.
 
 ## Phase 4 - v0.1 Sideload Release
 
-Status: **[planned]**
+Status: **[in progress]**
 
 Goal: publish a first intentionally scoped APK for trusted testers.
 
-- [planned] Finalize `CHANGELOG.md` for v0.1.
-- [planned] Fill `docs/RELEASE_CHECKLIST.md` with the actual debug-artifact
-  release process.
-- [planned] Add tester-facing known issues and support notes.
-- [planned] Tag the first v0.1 build once validation is complete.
-- [planned] Keep Play Store/App Store signing and public distribution out of
+- [in progress] Draft `CHANGELOG.md` for v0.1. Final release notes stay open
+  until sideload and device validation are complete.
+- [done] Fill `docs/RELEASE_CHECKLIST.md` with the current dry-run pass,
+  fail, and untested status.
+- [done] Add tester-facing known issues and support notes.
+- [done] Build and rename the local dry-run debug APK as
+  `tether-go-v0.1.0-82d13a0-dry-run-debug.apk`.
+- [in progress] Complete sideload, SSH auth, host-key, resize, notification,
+  voice, lifecycle, and expanded-layout validation using the manual test notes.
+  Sideload, password SSH, initial host-key TOFU save, interactive Codex typing,
+  terminal touch scrolling, and folded/unfolded layout smoke testing have passed
+  on one physical foldable; terminal rendering and voice input have failed.
+- [planned] Tag the first v0.1 build once validation is complete. Do not tag
+  while terminal rendering/scrollback and voice transcript quality are failing.
+- [done] Keep Play Store/App Store signing and public distribution out of
   this phase.
 
 Exit gate:
 
-- [planned] Trusted testers can install the APK, connect to their own SSH host,
-  run an agent CLI, and report issues against a documented known-good baseline.
+- [in progress] Trusted testers can install the APK, connect to their own SSH
+  host, run an agent CLI, and report issues against a documented known-good
+  baseline. The dry-run artifact installs and Codex can receive typed input, but
+  terminal rendering/scrollback and voice quality failures block the v0.1
+  baseline.
 
 ## Phase 5 - Post-v0.1 Depth
 

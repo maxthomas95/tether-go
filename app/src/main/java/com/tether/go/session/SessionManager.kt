@@ -245,9 +245,13 @@ class SessionManager(
     return true
   }
 
-  /** Whether a session can reconnect without re-prompting for a password. */
+  /**
+   * Whether a session has a stored credential to reconnect with, so the user
+   * need not type a password. Nothing is decrypted here: this is read while
+   * drawing, and the credential may be locked until the user authenticates.
+   */
   fun canReconnectSilently(sessionId: String): Boolean =
-    runtimes[sessionId]?.session?.let { resolveStoredAuth(it) != null } ?: false
+    runtimes[sessionId]?.session?.let { authResolver.hasStoredAuth(it.hostId, it.privateKeyId) } ?: false
 
   fun connectWithPassword(
     sessionId: String,

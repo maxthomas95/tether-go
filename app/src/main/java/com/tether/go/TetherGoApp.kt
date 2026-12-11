@@ -39,6 +39,7 @@ import com.tether.go.ui.screens.SessionListScreen
 import com.tether.go.ui.screens.SettingsScreen
 import com.tether.go.ui.screens.TerminalScreen
 import com.tether.go.ui.theme.TetherGoTheme
+import com.tether.go.ui.security.rememberCredentialAction
 import com.tether.go.ui.theme.TetherTheme
 import com.tether.go.ui.theme.TetherThemes
 import org.connectbot.terminal.TerminalDimensions
@@ -297,6 +298,7 @@ private fun ScreenContent(
   ensureForeground: () -> Unit,
 ) {
   val manager = service.sessionManager
+  val withCredentials = rememberCredentialAction()
   when (screen) {
     Screen.SessionList -> SessionListScreen(
       sessions = sessions,
@@ -307,8 +309,10 @@ private fun ScreenContent(
       onRename = { id, label -> manager.rename(id, label) },
       onDisconnect = { manager.disconnect(it) },
       onReconnect = { id ->
-        ensureForeground()
-        manager.reconnect(id, appearanceFor(theme), DEFAULT_TERMINAL_SIZE)
+        withCredentials {
+          ensureForeground()
+          manager.reconnect(id, appearanceFor(theme), DEFAULT_TERMINAL_SIZE)
+        }
       },
       onRemove = { manager.removeSession(it) },
       onSetMuted = { id, muted -> manager.setMuted(id, muted) },

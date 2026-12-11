@@ -60,7 +60,10 @@ import com.tether.go.ssh.SshHostKeyPrompt
 import com.tether.go.ssh.SshHostRecord
 import com.tether.go.ssh.SshHostStore
 import com.tether.go.ssh.SshPasswordStore
+import com.tether.go.ssh.CredentialAccess
 import com.tether.go.ssh.SshStoredAuthResolver
+import com.tether.go.ssh.unavailableMessage
+import com.tether.go.ui.security.LocalCredentialUnlock
 import com.tether.go.ui.components.CheckboxRow
 import com.tether.go.ui.components.HostKeyPromptDialog
 import com.tether.go.ui.components.SelectableChip
@@ -116,6 +119,7 @@ fun HostChatsScreen(
     return
   }
 
+  val credentialUnlock = LocalCredentialUnlock.current
   var auth by remember { mutableStateOf<SshAuthMaterial?>(null) }
   var load by remember { mutableStateOf<ChatsLoad>(ChatsLoad.Loading) }
   var reloadKey by remember { mutableIntStateOf(0) }
@@ -126,7 +130,18 @@ fun HostChatsScreen(
 
   LaunchedEffect(hostId, reloadKey) {
     load = ChatsLoad.Loading
+    // A stored credential may be locked until the user authenticates.
+    val access = if (auth == null && authResolver.hasStoredAuth(host.id, host.privateKeyId)) {
+      credentialUnlock.ensure()
+    } else {
+      CredentialAccess.Ready
+    }
     val resolved = auth ?: withContext(Dispatchers.IO) { authResolver.resolve(host.id, host.privateKeyId) }
+    if (resolved == null && host.privateKeyId != null) {
+      // A key-only host cannot fall back to a password prompt.
+      load = ChatsLoad.Failed(access.unavailableMessage() ?: "The private key for this host could not be read")
+      return@LaunchedEffect
+    }
     if (resolved == null) {
       load = ChatsLoad.NeedsPassword
       showPasswordDialog = true
@@ -306,7 +321,10 @@ fun HostChatsScreen(
       error = passwordError,
       onDismiss = { showPasswordDialog = false },
       onSubmit = { password, remember ->
-        if (remember) runCatching { passwordStore.savePassword(host.id, password) }
+        if (remember) {
+          // Best effort: the chat list loads with the typed password either way.
+          credentialUnlock.withCredentials { runCatching { passwordStore.savePassword(host.id, password) } }
+        }
         auth = SshAuthMaterial.Password(password)
         passwordError = null
         showPasswordDialog = false

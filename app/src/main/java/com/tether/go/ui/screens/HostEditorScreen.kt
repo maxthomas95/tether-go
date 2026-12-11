@@ -37,6 +37,7 @@ import com.tether.go.ui.components.SshAuthMode
 import com.tether.go.ui.components.SshAuthSection
 import com.tether.go.ui.components.TetherTextField
 import com.tether.go.ui.components.TetherTopBar
+import com.tether.go.ui.security.LocalCredentialUnlock
 import com.tether.go.ui.theme.LocalTetherTheme
 import java.util.UUID
 
@@ -75,12 +76,13 @@ fun HostEditorScreen(
   var forgetPassword by remember { mutableStateOf(false) }
   var showImport by remember { mutableStateOf(false) }
   var error by remember { mutableStateOf<String?>(null) }
+  val credentialUnlock = LocalCredentialUnlock.current
 
   val parsedPort = parseSshPort(port)
   val canSave = host.isNotBlank() && username.isNotBlank() && parsedPort != null &&
     (authMode == SshAuthMode.Password || selectedKeyId != null)
 
-  fun save() {
+  fun commit() {
     val validPort = parsedPort ?: return
     val now = System.currentTimeMillis()
     val record = SshHostRecord(
@@ -106,6 +108,17 @@ fun HostEditorScreen(
     }
     hostStore.upsertHost(record)
     onSaved(record.id)
+  }
+
+  fun save() {
+    // Only encrypting a password needs the Keystore; forgetting one does not.
+    val savesPassword = authMode == SshAuthMode.Password && !forgetPassword &&
+      password.isNotEmpty() && rememberPassword
+    if (savesPassword) {
+      credentialUnlock.withCredentials(onUnavailable = { error = it }) { commit() }
+    } else {
+      commit()
+    }
   }
 
   Column(

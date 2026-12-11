@@ -6,6 +6,55 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
 
 ## Unreleased
 
+### v0.1.0 dry-run RC
+
+Prepared a debug-signed sideload candidate for tester dry-run validation. This
+is not a tagged release, public release, or declaration that v0.1 validation is
+complete.
+
+Artifact for this pass:
+
+- `tether-go-v0.1.0-82d13a0-dry-run-debug.apk`
+- Source note: built locally from the current `fix/ssh-error-visibility`
+  dry-run workspace. Commit `82d13a0` is the branch HEAD, not a release tag.
+- SHA-256:
+  `7839B12C46C8E08FF4BDF64695B985E24867F6DBFFEFF9D729A5F81725087DB4`
+
+Validation recorded for this pass:
+
+- Passed: `.\gradlew.bat test`, `.\gradlew.bat lint`, and
+  `.\gradlew.bat assembleDebug`.
+- Passed on `motorola_razr_fold_2026`: sideload install, app launch, password
+  SSH to a VM, initial host-key TOFU accept/save, VM-backed Codex interactive
+  typing, terminal touch scrolling, and folded/unfolded layout smoke testing.
+- Failed on `motorola_razr_fold_2026`: terminal rendering/scrollback quality in
+  a live Codex session, and push-to-talk voice transcript quality.
+- Untested: private-key auth, changed-key host-key fail-closed behavior,
+  terminal resize against `stty size`, Android notification permission behavior,
+  notification tap routing, foreground-service lifecycle, and swipe-away
+  teardown.
+
+Known issues and tester support notes:
+
+- The APK is debug-signed and intended only for trusted sideload testers.
+  Release signing, Play Store distribution, and public release workflow are not
+  configured for this dry run.
+- Sessions are phone-owned for v0.1. Swipe-away, OS-kill, reconnect, and
+  CLI-native resume behavior must be tested and reported as part of the dry run.
+- Session pings require both the Tether Go session-notification toggle and
+  Android app notification permission to allow posts.
+- Push-to-talk voice input depends on microphone permission and an available
+  Android speech-recognition service.
+- Current dry-run blocker: push-to-talk speech recognition produced fake words
+  and unusable transcript text during physical-device testing.
+- Current dry-run blocker: the terminal showed bad spacing, overprinted old
+  text, and broken scrollback behavior in a live Codex session.
+- Reports should include the artifact filename, SHA-256, device model, Android
+  version, screen mode, auth type, SSH server type, command or CLI under test,
+  and exact reproduction steps.
+- Do not include private keys, passphrases, passwords, tokens, or unredacted
+  host details in reports, screenshots, logs, or issue comments.
+
 ### Added
 
 - Browse and resume Claude Code chats on a saved host. A host's chat list reads
@@ -88,6 +137,30 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
   terminal renderer spike screen.
 
 ### Fixed
+
+- The remote PTY now matches the terminal you see. The grid size reported by
+  the terminal view was dropped when it arrived before the shell was open
+  (which is the usual order), so the host kept the 96x32 default while the
+  phone drew a narrower grid; full-screen CLIs then wrapped, overprinted and
+  scrolled wrongly. The last reported size is now remembered across connection
+  attempts, used to open the PTY, and re-sent if it changed while connecting,
+  so reconnecting and folding or unfolding keep the two in step.
+
+- Reconnecting a Claude session resumes its conversation again. The check for
+  an existing transcript runs on a second channel of the live connection, and
+  the SSH library in use could not open one while the shell channel was open:
+  every reconnect waited ten seconds and then started Claude with a
+  `--session-id` that was already taken. The SSH library is updated from 0.3.0
+  to 0.6.12, which multiplexes channels.
+
+- Saved passwords and private keys work again after the phone has been unlocked
+  for more than five minutes. The Keystore key that protects them needs a
+  recent device authentication, and nothing asked for one: reconnect fell back
+  to a password field (useless for a key-only host), key import and password
+  save failed with "storage could not be updated", and the chat list asked for
+  a password that was already saved. The app now shows the system fingerprint
+  or screen-lock prompt when a stored credential is locked and then carries on
+  with what you asked for. A phone with no screen lock is told to set one.
 
 - Codex explicit resume recognizes profile/config option values (including
   short attached forms) rather than mistaking values named `resume` or `fork`

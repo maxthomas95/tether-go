@@ -52,6 +52,7 @@ import com.tether.go.ui.components.TetherTopBar
 import com.tether.go.ui.components.TopBarTextAction
 import com.tether.go.ui.theme.LocalTetherTheme
 import org.connectbot.terminal.Terminal
+import com.tether.go.ui.security.rememberCredentialAction
 import org.connectbot.terminal.TerminalDimensions
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.VTermKey
@@ -97,6 +98,15 @@ fun TerminalScreen(
     background = theme.terminalBg,
     ansiPalette = theme.ansiPalette(),
   )
+
+  // Stored credentials may be locked; the gate prompts before reconnecting.
+  val withCredentials = rememberCredentialAction()
+  val reconnect: () -> Unit = {
+    withCredentials {
+      onEnsureForeground()
+      manager.reconnect(sessionId, appearance, DEFAULT_SIZE)
+    }
+  }
 
   // Keep the terminal palette in sync with the active theme.
   LaunchedEffect(terminal, theme.name) {
@@ -156,7 +166,7 @@ fun TerminalScreen(
         DisconnectedPanel(
           message = sshState.error ?: "Not connected",
           canReconnect = manager.canReconnectSilently(sessionId),
-          onReconnect = { onEnsureForeground(); manager.reconnect(sessionId, appearance, DEFAULT_SIZE) },
+          onReconnect = reconnect,
           onConnectWithPassword = { password ->
             onEnsureForeground(); manager.connectWithPassword(sessionId, password, appearance, DEFAULT_SIZE)
           },
@@ -169,7 +179,7 @@ fun TerminalScreen(
         ReconnectBar(
           canReconnect = manager.canReconnectSilently(sessionId),
           detail = sshState.error,
-          onReconnect = { onEnsureForeground(); manager.reconnect(sessionId, appearance, DEFAULT_SIZE) },
+          onReconnect = reconnect,
           onConnectWithPassword = { password ->
             onEnsureForeground(); manager.connectWithPassword(sessionId, password, appearance, DEFAULT_SIZE)
           },

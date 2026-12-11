@@ -25,7 +25,9 @@ Passwords remain temporary in-memory connection input and are not persisted.
 Imported private keys and optional passphrases are stored separately from host
 records and are not written to plaintext preferences or logs. The Android
 Keystore key used for encrypted storage requires recent device credential or
-strong biometric authentication before use. Phone-owned notifications and
+strong biometric authentication before use; when a stored credential is needed
+and that authentication has lapsed, the app shows the system fingerprint or
+screen-lock prompt and then continues. Phone-owned notifications and
 push-to-talk voice input are implemented and still need release-candidate device
 validation.
 
@@ -182,10 +184,10 @@ Android's notification permission.
 | File | Contents |
 |---|---|
 | [ROADMAP.md](ROADMAP.md) | v0.1 scope, later phases, and deferred ideas |
-| [CHANGELOG.md](CHANGELOG.md) | Release history once development starts |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes, dry-run artifact details, and tester known issues |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Initial architecture direction and open decisions |
-| [docs/SSH_PTY_SPIKE_TESTING.md](docs/SSH_PTY_SPIKE_TESTING.md) | Manual validation notes for the SSH PTY spike |
-| [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | Release mechanics to fill in before first APK |
+| [docs/SSH_PTY_SPIKE_TESTING.md](docs/SSH_PTY_SPIKE_TESTING.md) | Manual validation notes for SSH, notifications, voice, lifecycle, and layouts |
+| [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | Dry-run sideload candidate status and future release mechanics |
 | [docs/SONAR.md](docs/SONAR.md) | Android coverage, CI gates, and SonarQube Cloud setup |
 | [AGENTS.md](AGENTS.md) | Repository rules for coding agents and contributors |
 

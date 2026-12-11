@@ -1,7 +1,7 @@
 # Release Checklist - Tether Go
 
 This checklist tracks the path from the initial Android scaffold to the first
-debug and public releases.
+debug-signed sideload release and later public releases.
 
 ## Before First Debug APK
 
@@ -12,6 +12,103 @@ debug and public releases.
   analysis disabled, and first CI-based analysis passing.
 - [ ] License notices for Android dependencies started.
 - [x] Basic smoke test documented.
+
+## v0.1 Dry-Run Sideload Candidate
+
+This section records the current dry-run candidate state. Status values are
+`pass`, `fail`, or `untested`. No tag has been pushed, release signing is not
+configured, and v0.1 is not release-complete.
+
+Artifact:
+
+- Version name: `0.1.0`
+- Branch / HEAD: `fix/ssh-error-visibility` / `82d13a0`
+- Source APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Renamed APK: `tether-go-v0.1.0-82d13a0-dry-run-debug.apk`
+- SHA-256:
+  `7839B12C46C8E08FF4BDF64695B985E24867F6DBFFEFF9D729A5F81725087DB4`
+- Signing: Android debug signing only.
+
+| Check | Status | Evidence / next action |
+|---|---|---|
+| Unit tests | pass | `.\gradlew.bat test` passed on this branch. |
+| Android lint | pass | `.\gradlew.bat lint` passed on this branch. |
+| Debug APK build | pass | `.\gradlew.bat assembleDebug` passed and verified `app/build/outputs/apk/debug/app-debug.apk`. |
+| Renamed dry-run artifact | pass | Copied the debug APK to `tether-go-v0.1.0-82d13a0-dry-run-debug.apk`. |
+| Sideload install | pass | Installed with `adb install -r` on `motorola_razr_fold_2026` over wireless ADB on 2026-07-03. |
+| Password SSH auth | pass | Tester connected to a VM over password SSH and ran Codex. |
+| Private-key SSH auth | untested | Validate against a reachable host with imported key material. |
+| Host-key TOFU accept/pin | pass | Initial host-key TOFU prompt accepted and saved for the password SSH VM. |
+| Host-key TOFU changed-key fail-closed | untested | Validate that a changed host key is rejected before authentication. |
+| Interactive Codex session | pass | Tester connected to a VM, ran Codex, and confirmed typing/input works. |
+| Terminal touch scrolling | pass | Tester reported swiping up/down in the terminal works. |
+| Terminal resize and TUIs | fail | Codex session showed awful spacing, overprinted old text, and weird scrollback behavior. Still compare `stty size` after resize once rendering is fixed. |
+| Android 13+ notification permission | untested | Validate denial, grant, and app-settings blocked states. |
+| Waiting/bell session pings | untested | Validate pings only when the app toggle and Android permission allow posts. |
+| Notification tap routing | untested | Validate compact terminal routing and expanded-layout detail selection. |
+| Foreground-service lifecycle | untested | Validate backgrounding, active-count notification, and last-session disconnect. |
+| Swipe-away teardown | untested | Validate phone-owned sessions disconnect and no stale foreground notification remains. |
+| Push-to-talk voice input | fail | Voice-to-text produced very poor transcripts with fake words; permission and focus details still need a narrower retest. |
+| Foldable/tablet expanded layout | pass | Folded/unfolded layout tested on `motorola_razr_fold_2026`; unfolded mode reported as excellent. Notification routing still needs coverage. |
+| Docs alignment | pass | `CHANGELOG.md`, `ROADMAP.md`, `README.md`, this checklist, and `docs/SSH_PTY_SPIKE_TESTING.md` describe the dry-run artifact and keep unresolved validation open. |
+
+Current dry-run blockers:
+
+- Terminal rendering is not release-candidate quality. A live Codex session on a
+  VM over SSH showed spacing problems, overprinted old text, and broken
+  scrollback behavior.
+- Push-to-talk voice input is not release-candidate quality. Speech recognition
+  produced fake words / unusable transcript text during the device pass.
+
+Current dry-run passes:
+
+- The dry-run APK installs and launches on a physical `motorola_razr_fold_2026`.
+- Password SSH to a VM works, the initial host-key TOFU pin is saved, and a
+  VM-backed Codex session can run and receive typed input.
+- Terminal touch scrolling works, though scrollback/rendering correctness is
+  still blocked.
+- Folded and unfolded layout behavior is good enough to continue validation.
+
+## Debug Artifact Distribution
+
+The v0.1 candidate is intentionally debug-signed for trusted sideload testers.
+Release signing and app-store distribution remain out of scope until the public
+release path is designed.
+
+Current dry-run handoff:
+
+1. Build from a clean release-candidate branch:
+
+   ```powershell
+   .\gradlew.bat test
+   .\gradlew.bat lint
+   .\gradlew.bat assembleDebug
+   ```
+
+2. Rename the artifact with the version, commit, and dry-run scope:
+
+   ```powershell
+   copy app\build\outputs\apk\debug\app-debug.apk tether-go-v0.1.0-82d13a0-dry-run-debug.apk
+   ```
+
+3. Verify the artifact hash before sharing:
+
+   ```powershell
+   Get-FileHash .\tether-go-v0.1.0-82d13a0-dry-run-debug.apk -Algorithm SHA256
+   ```
+
+4. Share the renamed APK only with trusted testers, together with
+   `docs/SSH_PTY_SPIKE_TESTING.md` and the known-issues section of the release
+   notes.
+
+Future GitHub tag handoff, not part of this dry run:
+
+1. Push a `v*` tag only after the v0.1 sideload-candidate checks above are
+   recorded.
+2. The `Release` workflow builds `assembleDebug`, renames the debug APK to
+   `tether-go-<tag>.apk`, and publishes a GitHub pre-release.
+3. Confirm the GitHub pre-release clearly says the APK is debug-signed and
+   sideload-only.
 
 ## Before First Public Release
 

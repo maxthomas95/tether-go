@@ -23,6 +23,7 @@ import com.tether.go.ssh.SecureStorageException
 import com.tether.go.ssh.SshPrivateKeyImportException
 import com.tether.go.ssh.SshPrivateKeyMetadata
 import com.tether.go.ssh.SshPrivateKeyStore
+import com.tether.go.ui.security.LocalCredentialUnlock
 import com.tether.go.ui.theme.LocalTetherTheme
 import com.tether.go.ui.theme.MonoLabel
 
@@ -110,19 +111,23 @@ fun PrivateKeyImportFlow(
   onImported: (SshPrivateKeyMetadata) -> Unit,
 ) {
   var error by remember { mutableStateOf<String?>(null) }
+  val credentialUnlock = LocalCredentialUnlock.current
   PrivateKeyImportDialog(
     error = error,
     onDismiss = onDismiss,
     onImport = { label, pem, passphrase ->
-      runCatching { privateKeyStore.importPrivateKey(label, pem, passphrase) }
-        .onSuccess(onImported)
-        .onFailure { err ->
-          error = when (err) {
-            is SshPrivateKeyImportException -> err.message
-            is SecureStorageException -> "Private key storage could not be updated"
-            else -> "Private key could not be imported"
+      // Storing the key encrypts it, which needs the Keystore unlocked.
+      credentialUnlock.withCredentials(onUnavailable = { error = it }) {
+        runCatching { privateKeyStore.importPrivateKey(label, pem, passphrase) }
+          .onSuccess(onImported)
+          .onFailure { err ->
+            error = when (err) {
+              is SshPrivateKeyImportException -> err.message
+              is SecureStorageException -> "Private key storage could not be updated"
+              else -> "Private key could not be imported"
+            }
           }
-        }
+      }
     },
   )
 }

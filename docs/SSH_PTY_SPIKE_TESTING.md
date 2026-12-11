@@ -1,15 +1,22 @@
-# SSH PTY Spike Manual Test Notes
+# SSH PTY Spike and v0.1 RC Manual Test Notes
 
 This spike connects directly to a user-provided SSH host, authenticates with a
 password or imported SSH private key, requests an `xterm-256color` PTY, opens a
 shell, streams SSH channel bytes into ConnectBot `termlib`, and sends terminal
 input bytes back to the SSH session unchanged.
 
+The v0.1 release-candidate pass extends the SSH/PTY checks with Android
+notification permission behavior, session notification routing, foreground
+service lifecycle, push-to-talk voice input, and expanded foldable/tablet
+layout. These checks are manual because they need a real Android notification
+manager, microphone permission flow, recognizer availability, and at least one
+reachable SSH host.
+
 ## Stack Decision
 
 - Renderer: ConnectBot `termlib`, the native Compose/libvterm renderer selected
   in PR #4.
-- SSH: ConnectBot `cbssh`, published as `org.connectbot.sshlib:sshlib:0.3.0`.
+- SSH: ConnectBot `cbssh`, published as `org.connectbot.sshlib:sshlib:0.6.12`.
 - `cbssh` is viable for this spike because it supports password and public-key
   auth, host-key verification callbacks, session channels, `requestPty`,
   `requestShell`, raw stdout/stderr channels, stdin writes, and window-change
@@ -57,6 +64,39 @@ input bytes back to the SSH session unchanged.
 
 6. Tap `Accept` only for the intended server. Confirm the status line reports an
    `xterm-256color` shell and shows the host-key SHA-256 fingerprint.
+
+## v0.1 Release-Candidate Setup
+
+Use a physical device or emulator that can reach the SSH host. Cover at least
+one Android 13+ device or emulator for notification runtime permission behavior.
+The current dry-run artifact is
+`tether-go-v0.1.0-82d13a0-dry-run-debug.apk`, SHA-256
+`7839B12C46C8E08FF4BDF64695B985E24867F6DBFFEFF9D729A5F81725087DB4`.
+It is debug-signed, sideload-only, and not a tagged release.
+
+1. Run the release-candidate checks from the dry-run branch:
+
+   ```powershell
+   .\gradlew.bat test
+   .\gradlew.bat lint
+   .\gradlew.bat assembleDebug
+   ```
+
+2. Install the renamed debug artifact:
+
+   ```powershell
+   adb install -r .\tether-go-v0.1.0-82d13a0-dry-run-debug.apk
+   ```
+
+3. Start with app notifications allowed, then repeat the notification-permission
+   subsection with app notifications denied from Android settings.
+4. Use one password-auth SSH account and one private-key-auth SSH account, or
+   clear the private-key subsection as not covered for that device pass.
+
+Record device model, Android version, screen mode (phone, tablet, folded,
+unfolded), auth type, SSH server, artifact filename, SHA-256, and APK commit for
+each pass. If a later dry-run artifact replaces this APK, update the filename
+and hash here before testing.
 
 ## Host-Key TOFU
 
@@ -157,6 +197,135 @@ Expected:
 - The key is removed from the key list.
 - Connecting with private-key auth is disabled until another key is selected or
   imported.
+
+## Notifications and Service Lifecycle
+
+Android 13+ runtime permission:
+
+1. On Android 13 or later, clear app data and set Android app notifications to
+   denied before launching Tether Go.
+2. Open `Settings`.
+3. Confirm the Notifications section shows that Android notification permission
+   is off and that session pings cannot appear.
+4. Turn on `Session notifications` or tap `Allow`.
+5. Deny the permission request.
+6. Return to `Settings`.
+7. Tap `Allow` again, then grant the permission.
+
+Expected:
+
+- The app-level session notification toggle remains visible and independent of
+  the Android permission state.
+- The Android permission status is not silently hidden when pings are blocked.
+- Granting permission changes the status to allowed without restarting the app.
+- On Android 12 or earlier, the row reports that runtime permission is not
+  required unless app notifications are disabled in Android settings.
+
+Waiting and bell pings:
+
+1. Connect to a real SSH host and open a shell.
+2. Open a CLI or shell state that waits for input while the app is backgrounded.
+3. Trigger a terminal bell, for example:
+
+   ```bash
+   printf '\a'
+   ```
+
+4. Background the app and wait for the session ping.
+5. Tap the notification.
+
+Expected:
+
+- With Tether Go Settings notifications on and Android notifications allowed,
+  waiting/bell session pings appear.
+- With either the app toggle off or Android notifications denied, pings do not
+  appear and the app does not crash.
+- Tapping a session notification opens Tether Go directly to the matching
+  terminal in compact layout, or selects that terminal in the expanded detail
+  pane.
+- Viewing a session suppresses its own waiting/bell pings while it is active.
+
+Foreground service and swipe-away teardown:
+
+1. Connect at least one SSH session.
+2. Background the app.
+3. Confirm Android shows the persistent `Tether Go` foreground-service
+   notification with the active session count.
+4. Reopen the app from the launcher and confirm the same session still has its
+   terminal scrollback.
+5. Disconnect all sessions.
+6. Start another session, background the app, then swipe Tether Go away from the
+   recents screen.
+7. Relaunch Tether Go.
+
+Expected:
+
+- Live sessions survive configuration changes and backgrounding.
+- The persistent notification appears only while the service is holding live
+  SSH sessions.
+- Disconnecting the last live session removes the foreground-service
+  notification.
+- Swiping the task away intentionally disconnects phone-owned sessions and does
+  not leave a stale foreground-service notification behind.
+
+## Push-to-Talk Voice Input
+
+Permission and transcript insertion:
+
+1. Clear microphone permission for Tether Go in Android settings.
+2. Connect to a shell and tap the terminal so it can receive input.
+3. Press and hold the microphone quick-bar control.
+4. Grant `RECORD_AUDIO`.
+5. Press and hold again, say a short phrase, and release.
+
+Expected:
+
+- The first press requests microphone permission.
+- The held state is visually distinct while recording.
+- Only the final speech-recognition transcript is typed into the PTY stdin.
+- Terminal focus remains usable after the transcript is inserted; Enter,
+  arrows, Esc, Ctrl-C, and normal keyboard input still route to the remote PTY.
+
+Denied permission:
+
+1. Clear microphone permission again.
+2. Press and hold the microphone quick-bar control.
+3. Deny the permission request.
+4. Press normal quick-bar keys and type in the terminal.
+
+Expected:
+
+- Voice input does not start after denial.
+- Other terminal input remains unaffected.
+
+Unavailable recognizer:
+
+1. Use an image/device with no speech-recognition service, or disable the
+   recognizer provider for the test profile.
+2. Press and hold the microphone quick-bar control.
+
+Expected:
+
+- Tether Go shows a short unavailable message.
+- The terminal remains focused and usable.
+
+## Foldable and Tablet Layout
+
+1. Open the app on a phone-width display and connect a session.
+2. Rotate between portrait and landscape.
+3. On a foldable/tablet, use a width at or above the expanded breakpoint.
+4. Select sessions, open Settings, open Hosts, and return to the terminal.
+5. Trigger a session notification and tap it while in the expanded layout.
+
+Expected:
+
+- Phone-width layouts remain single-column.
+- Expanded layouts show the session list and detail pane without recreating the
+  activity or losing the selected session.
+- Terminal scrollback survives rotation and fold/unfold configuration changes.
+- Notification taps select the correct terminal in the detail pane.
+- Text and controls do not overlap in Settings, Hosts, New Session, terminal
+  quick bar, reconnect bar, or session cards.
 
 ## Bash
 

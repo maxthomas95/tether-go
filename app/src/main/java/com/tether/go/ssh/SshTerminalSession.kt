@@ -95,7 +95,7 @@ class SshTerminalSession(
   private var pendingHostKeyPrompt: PendingHostKeyPrompt? = null
 
   private var connectJob: Job? = null
-  private var lastRemoteSize: Pair<Int, Int>? = null
+  private val ptySize = RemotePtySize()
 
   fun connect(
     request: SshConnectionRequest,
@@ -104,8 +104,7 @@ class SshTerminalSession(
   ) {
     disconnect(message = "Starting new SSH connection")
     val attemptId = nextAttemptId()
-    val normalizedSize = terminalSize.normalized()
-    lastRemoteSize = normalizedSize.rows to normalizedSize.columns
+    val fallbackSize = terminalSize.normalized().let { it.rows to it.columns }
 
     Log.i(TAG, "Connecting to ${request.target.displayName}")
     updateState(attemptId) {
@@ -230,10 +229,13 @@ class SshTerminalSession(
         session = client.openSession()
           ?: throw SshTerminalConnectException("SSH session channel could not be opened")
 
+        // Open at the grid the terminal view last asked for; [terminalSize] is
+        // only a fallback for a session whose view has never been laid out.
+        val openingSize = ptySize.sizeForNewPty(fallbackSize)
         val ptyAccepted = session.requestPty(
           terminalType = SSH_TERMINAL_TYPE,
-          widthChars = normalizedSize.columns,
-          heightRows = normalizedSize.rows,
+          widthChars = openingSize.second,
+          heightRows = openingSize.first,
           widthPixels = 0,
           heightPixels = 0,
         )
@@ -246,6 +248,8 @@ class SshTerminalSession(
           throw SshTerminalConnectException("Remote host rejected the shell request")
         }
         activeSession = session
+        // The view may have been laid out (or folded) while the PTY was opening.
+        ptySize.channelOpened(openingSize)?.let { sendWindowSize(session, it) }
 
         updateState(attemptId) { current ->
           current.copy(
@@ -287,7 +291,10 @@ class SshTerminalSession(
           )
         }
       } finally {
-        if (activeSession === session) activeSession = null
+        if (activeSession === session) {
+          activeSession = null
+          ptySize.channelClosed()
+        }
         if (activeClient === client) activeClient = null
         withContext(NonCancellable) {
           session?.close()
@@ -326,21 +333,29 @@ class SshTerminalSession(
     }
   }
 
+  /**
+   * The terminal view's grid changed. Sent to the host when a shell is open;
+   * otherwise remembered and used when the next PTY opens.
+   */
   fun resize(size: TerminalDimensions) {
     val normalizedSize = size.normalized()
-    val remoteSize = normalizedSize.rows to normalizedSize.columns
-    if (remoteSize == lastRemoteSize) return
-    lastRemoteSize = remoteSize
-
+    val toSend = ptySize.request(normalizedSize.rows to normalizedSize.columns) ?: return
     val session = activeSession ?: return
+    sendWindowSize(session, toSend)
+  }
+
+  private fun sendWindowSize(session: SshSession, size: Pair<Int, Int>) {
+    val (rows, columns) = size
     scope.launch(Dispatchers.IO) {
       runCatching {
         session.resizeTerminal(
-          widthChars = normalizedSize.columns,
-          heightRows = normalizedSize.rows,
+          widthChars = columns,
+          heightRows = rows,
           widthPixels = 0,
           heightPixels = 0,
         )
+      }.onFailure { error ->
+        Log.w(TAG, "SSH PTY resize to ${columns}x$rows failed", error)
       }
     }
   }
@@ -356,7 +371,7 @@ class SshTerminalSession(
     val client = activeClient
     activeSession = null
     activeClient = null
-    lastRemoteSize = null
+    ptySize.channelClosed()
 
     scope.launch(Dispatchers.IO) {
       session?.close()
