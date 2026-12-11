@@ -138,6 +138,14 @@ Known issues and tester support notes:
 
 ### Fixed
 
+- The remote PTY now matches the terminal you see. The grid size reported by
+  the terminal view was dropped when it arrived before the shell was open
+  (which is the usual order), so the host kept the 96x32 default while the
+  phone drew a narrower grid; full-screen CLIs then wrapped, overprinted and
+  scrolled wrongly. The last reported size is now remembered across connection
+  attempts, used to open the PTY, and re-sent if it changed while connecting,
+  so reconnecting and folding or unfolding keep the two in step.
+
 - Codex explicit resume recognizes profile/config option values (including
   short attached forms) rather than mistaking values named `resume` or `fork`
   for competing subcommands. Real selectors still fail closed.
