@@ -1,0 +1,80 @@
+#!/bin/bash
+# Stand-in for an agent CLI. It never calls a model. It reports how it was
+# launched and offers a few scripted behaviours so a client can exercise status
+# detection, notifications, resume and transcript discovery.
+#
+#   work [n]   print n bursts of output (default 5), then go quiet
+#   ask        emit an OSC 9 "needs input" notification, then wait
+#   bell       ring the terminal bell
+#   wide       print a ruler as wide as the terminal reports
+#   size       print the terminal size the PTY reports
+#   quit       exit
+tool="$(basename "$0")"
+session_id=""
+mode="new"
+args=("$@")
+i=0
+while [ $i -lt ${#args[@]} ]; do
+  case "${args[$i]}" in
+    --resume|--session)   mode="resumed"; i=$((i+1)); session_id="${args[$i]}" ;;
+    --session-id)         mode="pinned";  i=$((i+1)); session_id="${args[$i]}" ;;
+    resume)               mode="resumed"; i=$((i+1)); session_id="${args[$i]}" ;;
+    --continue|-c)        mode="continued" ;;
+  esac
+  i=$((i+1))
+done
+
+# Claude keeps one transcript per conversation under a directory named after
+# the working directory, every non-alphanumeric character replaced by "-".
+if [ "$tool" = "claude" ] && [ -n "$session_id" ]; then
+  project="$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
+  dir="$HOME/.claude/projects/$project"
+  mkdir -p "$dir"
+  file="$dir/$session_id.jsonl"
+  if [ "$mode" = "resumed" ] && [ ! -f "$file" ]; then
+    echo "No conversation found with session ID: $session_id"
+    exit 1
+  fi
+  if [ ! -f "$file" ]; then
+    now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+    printf '{"type":"user","sessionId":"%s","cwd":"%s","timestamp":"%s","message":{"role":"user","content":"Started from Tether Go"}}\n' \
+      "$session_id" "$(pwd)" "$now" >> "$file"
+  fi
+fi
+
+printf '\033[1m%s\033[0m (test stand-in, no model)\n' "$tool"
+printf '  cwd      %s\n' "$(pwd)"
+printf '  args     %s\n' "$*"
+printf '  session  %s %s\n' "${session_id:-none}" "($mode)"
+[ -n "$ANTHROPIC_MODEL" ] && printf '  env      ANTHROPIC_MODEL=%s\n' "$ANTHROPIC_MODEL"
+printf '  tty      %s\n' "$(stty size 2>/dev/null | awk '{print $2 "x" $1}')"
+echo
+
+while printf '\033[36m>\033[0m ' && IFS= read -r line; do
+  set -- $line
+  case "$1" in
+    work)
+      n="${2:-5}"
+      for k in $(seq 1 "$n"); do
+        printf '\033[32m●\033[0m step %s of %s: editing files...\n' "$k" "$n"
+        sleep 1
+      done
+      echo "Done."
+      ;;
+    ask)
+      echo "Allow this command?  (y/n)"
+      printf '\033]9;%s needs your input\007' "$tool"
+      ;;
+    bell)  printf '\a'; echo "rang the bell" ;;
+    size)  stty size | awk '{print $2 " columns x " $1 " rows"}' ;;
+    wide)
+      cols="$(stty size | awk '{print $2}')"
+      ruler=""
+      for k in $(seq 1 "$cols"); do ruler="$ruler$((k % 10))"; done
+      echo "$ruler"
+      ;;
+    quit|exit) exit 0 ;;
+    "") ;;
+    *) echo "you said: $line" ;;
+  esac
+done
