@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.tether.go.chats.ClaudeChatCatalog
 import com.tether.go.cli.CliToolId
 import com.tether.go.cli.LaunchCommandBuilder
+import com.tether.go.cli.NativeResume
 import com.tether.go.ssh.SshAuthMaterial
 import com.tether.go.ssh.SshConnectionRequest
 import com.tether.go.ssh.SshConnectionTarget
@@ -69,7 +70,12 @@ data class SessionDraft(
   val flags: List<String>,
   val env: Map<String, String>,
   val privateKeyId: String?,
-  /** Conversation to resume; fresh Claude sessions get a pinned id instead. */
+  /** A native session id the user typed in; always launched with the CLI's resume selector. */
+  val resumeToolSessionId: String? = null,
+  /**
+   * Conversation picked from a host's chat list. Fresh Claude sessions get a
+   * pinned id instead, unless the launch already selects a conversation.
+   */
   val toolSessionId: String? = null,
   val resumeToolSession: Boolean = false,
 )
@@ -94,6 +100,8 @@ class SessionManager(
     val sshSession: SshTerminalSession,
   ) {
     var terminal: TerminalEmulator? = null
+    val state = MutableStateFlow(SshTerminalState())
+    var launchError: String? = null
     var launchSent: Boolean = false
     var collectJob: Job? = null
     /** The conversation's transcript is known to exist, so launch with resume. */
@@ -111,7 +119,6 @@ class SessionManager(
 
   private val detector = StatusDetector(scope)
   private val detectedStates = HashMap<String, DetectedState>()
-  private val mutedSessions = mutableSetOf<String>()
 
   /** Wired by the foreground service; null in tests / before the service binds. */
   var notifier: SessionNotifier? = null
@@ -143,20 +150,28 @@ class SessionManager(
     appForeground = foreground
   }
 
-  fun isMuted(sessionId: String): Boolean = mutedSessions.contains(sessionId)
+  fun isMuted(sessionId: String): Boolean =
+    runtimes[sessionId]?.session?.notificationsMuted ?: false
 
+  /** Persist per-session notification controls without changing its connection. */
   fun setMuted(sessionId: String, muted: Boolean) {
-    if (muted) {
-      mutedSessions.add(sessionId)
-      notifier?.cancel(sessionId)
-    } else {
-      mutedSessions.remove(sessionId)
+    val runtime = runtimes[sessionId] ?: return
+    if (runtime.session.notificationsMuted != muted) {
+      // Mute is a preference, not session activity: keep its timestamp/order.
+      // Publish after the store accepts the update; synchronous failures leave
+      // the runtime unchanged. SharedPreferences still flushes asynchronously.
+      val updated = runtime.session.copy(notificationsMuted = muted)
+      store.upsertSession(updated)
+      runtime.session = updated
+      recompute()
     }
+    // Also clear an already-posted alert when the session is muted again.
+    if (muted) notifier?.cancel(sessionId)
   }
 
   /** Number of sessions holding (or establishing) a live connection. */
   fun connectedCount(): Int = _sessions.value.count {
-    it.status != SessionStatus.Disconnected && it.status != SessionStatus.Error
+    it.status.isLive
   }
 
   /** Drop all live connections (used when the app is intentionally closed). */
@@ -165,7 +180,7 @@ class SessionManager(
   }
 
   fun sshStateFor(sessionId: String): StateFlow<SshTerminalState> =
-    runtimes[sessionId]?.sshSession?.state ?: emptySshState
+    runtimes[sessionId]?.state ?: emptySshState
 
   fun terminalFor(sessionId: String): TerminalEmulator? = runtimes[sessionId]?.terminal
 
@@ -177,7 +192,7 @@ class SessionManager(
     auth: SshAuthMaterial,
     appearance: TerminalAppearance,
     terminalSize: TerminalDimensions,
-  ): String {
+  ): Result<String> {
     val now = clock()
     val session = Session(
       id = UUID.randomUUID().toString(),
@@ -192,19 +207,29 @@ class SessionManager(
       flags = draft.flags,
       env = draft.env,
       privateKeyId = draft.privateKeyId,
+      resumeToolSessionId = draft.resumeToolSessionId,
       createdAtMillis = now,
       updatedAtMillis = now,
       // Pin fresh Claude conversations to an id we choose (desktop does the
-      // same) so reconnecting after a dropped connection can resume them.
+      // same) so reconnecting after a dropped connection can resume them. An
+      // explicit resume, or manual flags that already pick a conversation,
+      // must stay the only session selector on the command line.
       toolSessionId = draft.toolSessionId
-        ?: UUID.randomUUID().toString().takeIf { draft.cliTool == CliToolId.CLAUDE },
+        ?: UUID.randomUUID().toString().takeIf { draft.shouldPinToolSession() },
     )
-    val runtime = addRuntime(session)
-    runtime.resumeKnown = draft.resumeToolSession && draft.toolSessionId != null
+    val resumeKnown = draft.resumeToolSession && draft.toolSessionId != null
+    // Reject invalid intent before persistence, terminal allocation, or SSH.
+    try {
+      LaunchCommandBuilder.build(session.launchProfile(resume = resumeKnown))
+    } catch (error: IllegalArgumentException) {
+      return Result.failure(error)
+    }
     store.upsertSession(session)
+    val runtime = addRuntime(session)
+    runtime.resumeKnown = resumeKnown
     connectRuntime(runtime, auth, appearance, terminalSize)
     recompute()
-    return session.id
+    return Result.success(session.id)
   }
 
   /** Reconnect an existing session using stored (private-key) auth if available. */
@@ -214,6 +239,7 @@ class SessionManager(
     terminalSize: TerminalDimensions,
   ): Boolean {
     val runtime = runtimes[sessionId] ?: return false
+    if (!prepareLaunch(runtime)) return false
     val auth = resolveStoredAuth(runtime.session) ?: return false
     connectRuntime(runtime, auth, appearance, terminalSize)
     return true
@@ -230,6 +256,7 @@ class SessionManager(
     terminalSize: TerminalDimensions,
   ) {
     val runtime = runtimes[sessionId] ?: return
+    if (!prepareLaunch(runtime)) return
     connectRuntime(runtime, SshAuthMaterial.Password(password), appearance, terminalSize)
   }
 
@@ -245,7 +272,6 @@ class SessionManager(
     notifier?.cancel(sessionId)
     states.remove(sessionId)
     detectedStates.remove(sessionId)
-    mutedSessions.remove(sessionId)
     store.deleteSession(sessionId)
     recompute()
   }
@@ -274,7 +300,10 @@ class SessionManager(
     detector.register(session.id)
     runtime.collectJob = scope.launch {
       runtime.sshSession.state.collect { state ->
+        // A pending initial transport emission must not erase a launch error.
+        if (runtime.launchError != null) return@collect
         states[session.id] = state
+        runtime.state.value = state
         if (state.phase == SshTerminalPhase.Connected && !runtime.launchSent) {
           runtime.launchSent = true
           scope.launch { sendLaunchCommand(runtime) }
@@ -291,12 +320,31 @@ class SessionManager(
     return runtime
   }
 
+  /**
+   * Preflight the launch before any transport work. The command itself is
+   * built again once the shell is open, when the resume probe has run; whether
+   * it resumes or pins does not change what this validates.
+   */
+  private fun prepareLaunch(runtime: Runtime): Boolean = try {
+    LaunchCommandBuilder.build(runtime.session.launchProfile(resume = runtime.resumeKnown))
+    true
+  } catch (error: IllegalArgumentException) {
+    val message = "Cannot launch session: ${error.message}"
+    runtime.launchError = message
+    val state = SshTerminalState(message = message, error = message)
+    states[runtime.session.id] = state
+    runtime.state.value = state
+    recompute()
+    false
+  }
+
   private fun connectRuntime(
     runtime: Runtime,
     auth: SshAuthMaterial,
     appearance: TerminalAppearance,
     terminalSize: TerminalDimensions,
   ) {
+    runtime.launchError = null
     val terminal = ensureTerminal(runtime, appearance)
     runtime.launchSent = false
     detector.reset(runtime.session.id)
@@ -342,19 +390,25 @@ class SessionManager(
   /**
    * Type the launch command into the new shell. A Claude session with a pinned
    * id resumes when its transcript exists on the host (checked over a separate
-   * exec channel; the PTY stream is untouched), else starts with that id.
+   * exec channel; the PTY stream is untouched), else starts with that id. An
+   * explicit resume id needs no probe: it always resumes.
    */
   private suspend fun sendLaunchCommand(runtime: Runtime) {
     val session = runtime.session
     val id = session.toolSessionId
     val resume = when {
-      id == null -> false
+      id == null || session.resumeToolSessionId != null -> false
       runtime.resumeKnown || session.cliTool != CliToolId.CLAUDE -> true
       else -> runtime.sshSession.exec(ClaudeChatCatalog.transcriptExistsCommand(id))
         ?.let { ClaudeChatCatalog.transcriptExists(it.stdout) } == true
     }
     if (resume) runtime.resumeKnown = true
-    val command = LaunchCommandBuilder.build(session.launchProfile(resume = resume))
+    // Already validated by prepareLaunch / createSession before connecting.
+    val command = try {
+      LaunchCommandBuilder.build(session.launchProfile(resume = resume))
+    } catch (_: IllegalArgumentException) {
+      return
+    }
     if (command.isNotBlank()) {
       runtime.sshSession.sendInput((command + "\n").toByteArray(Charsets.UTF_8))
     }
@@ -387,11 +441,15 @@ class SessionManager(
   }
 
   private fun maybeNotify(sessionId: String, isBell: Boolean) {
-    if (!notificationsEnabled || mutedSessions.contains(sessionId)) return
-    // Don't ping the session the user is actively looking at.
-    if (appForeground && activeSessionId == sessionId) return
-    if (states[sessionId]?.phase != SshTerminalPhase.Connected) return
     val session = runtimes[sessionId]?.session ?: return
+    val eligible = shouldNotifySession(
+      session = session,
+      notificationsEnabled = notificationsEnabled,
+      appForeground = appForeground,
+      activeSessionId = activeSessionId,
+      connected = states[sessionId]?.phase == SshTerminalPhase.Connected,
+    )
+    if (!eligible) return
     notifier?.notifyWaiting(session, isBell)
   }
 
@@ -400,6 +458,16 @@ class SessionManager(
     return dir ?: draft.host
   }
 }
+
+/**
+ * Whether a fresh launch gets an app-chosen conversation id. Only Claude has a
+ * pin flag, and it must be the only session selector on the command line.
+ */
+internal fun SessionDraft.shouldPinToolSession(): Boolean =
+  toolSessionId == null &&
+    cliTool == CliToolId.CLAUDE &&
+    resumeToolSessionId == null &&
+    !NativeResume.mayHaveSessionSelector(cliTool, flags)
 
 internal fun SshTerminalState.toSessionStatus(): SessionStatus = when (phase) {
   SshTerminalPhase.Disconnected -> if (error != null) SessionStatus.Error else SessionStatus.Disconnected

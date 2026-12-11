@@ -6,9 +6,9 @@ import com.tether.go.cli.ToolSessionLaunch
 
 /**
  * Lifecycle status of a phone-owned session, surfaced in the UI as a status
- * dot. v0.1 distinguishes Connecting / Running / Disconnected / Error directly
- * from the SSH transport; Waiting and Idle are reserved for the future passive
- * status side-channel.
+ * dot. Connecting / Disconnected / Error come from the SSH transport; while
+ * connected, the passive status side-channel distinguishes Running / Waiting /
+ * Idle without changing the terminal stream.
  */
 enum class SessionStatus {
   Connecting,
@@ -16,7 +16,21 @@ enum class SessionStatus {
   Waiting,
   Idle,
   Disconnected,
-  Error,
+  Error;
+
+  /** Includes connections being established and connected sessions at rest. */
+  val isLive: Boolean
+    get() = when (this) {
+      Connecting, Running, Waiting, Idle -> true
+      Disconnected, Error -> false
+    }
+
+  /** Desktop's attention filter includes Waiting only, not errors or saved sessions. */
+  val needsAttention: Boolean
+    get() = when (this) {
+      Waiting -> true
+      Connecting, Running, Idle, Disconnected, Error -> false
+    }
 }
 
 /**
@@ -40,22 +54,35 @@ data class Session(
   val privateKeyId: String?,
   val createdAtMillis: Long,
   val updatedAtMillis: Long,
+  val notificationsMuted: Boolean = false,
   /**
-   * CLI-native conversation id (a Claude session UUID) this session launches
-   * with, so a reconnect continues the same conversation instead of starting
-   * a new one. Null for tools/sessions without one.
+   * A native session id the user asked to resume explicitly. It always
+   * launches with the CLI's resume selector and never falls back to starting
+   * a new conversation. Takes precedence over [toolSessionId].
+   */
+  val resumeToolSessionId: String? = null,
+  /**
+   * CLI-native conversation id (a Claude session UUID) the app manages for
+   * this session: pinned on a fresh launch, or picked from a host's chat list,
+   * so a reconnect continues the same conversation instead of starting a new
+   * one. Null for tools/sessions without one.
    */
   val toolSessionId: String? = null,
 ) {
   val endpointLabel: String get() = "$username@$host:$port"
 
-  /** [resume] picks `--resume <id>` over pinning a fresh conversation id. */
+  /**
+   * [resume] picks `--resume <id>` over pinning a fresh conversation id for
+   * the app-managed [toolSessionId]. An explicit [resumeToolSessionId] always
+   * resumes, whatever [resume] says.
+   */
   fun launchProfile(resume: Boolean = false): LaunchProfile = LaunchProfile(
     cliTool = cliTool,
     customBinary = customBinary,
     workingDir = workingDir,
     flags = flags,
     env = env,
+    resumeToolSessionId = resumeToolSessionId,
     toolSession = toolSessionId?.let { ToolSessionLaunch(id = it, resume = resume) },
   )
 }

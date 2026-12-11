@@ -1,9 +1,29 @@
 package com.tether.go.cli
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LaunchCommandBuilderTest {
+  @Test
+  fun explicitResumeIdIsTheOnlySessionSelectorEvenWhenAPinIsPresent() {
+    CliToolId.entries.filter { it != CliToolId.CUSTOM }.forEach { tool ->
+      listOf(true, false).forEach { resume ->
+        val command = LaunchCommandBuilder.build(
+          LaunchProfile(
+            cliTool = tool,
+            resumeToolSessionId = "explicit-id",
+            toolSession = ToolSessionLaunch("pinned-id", resume),
+          ),
+        )
+        assertTrue(command, command.contains("'explicit-id'"))
+        assertFalse(command, command.contains("pinned-id"))
+        assertFalse(command, command.contains("--session-id"))
+      }
+    }
+  }
+
   @Test
   fun buildsClaudeWithDirEnvAndFlags() {
     val command = LaunchCommandBuilder.build(
@@ -14,7 +34,7 @@ class LaunchCommandBuilderTest {
         env = mapOf("FOO" to "bar"),
       ),
     )
-    assertEquals("cd '/repo/tether' && 'FOO=bar' claude --verbose", command)
+    assertEquals("cd '/repo/tether' && env 'FOO=bar' claude --verbose", command)
   }
 
   @Test
