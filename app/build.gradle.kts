@@ -74,6 +74,7 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.window)
   implementation(libs.bouncycastle.bcprov)
   implementation(libs.connectbot.sshlib)
   implementation(libs.connectbot.termlib)

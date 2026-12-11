@@ -57,6 +57,24 @@ Known issues and tester support notes:
 
 ### Added
 
+- Fold workspace. The app now lays itself out for the phone's posture instead
+  of only its width:
+  - Unfolded, a terminal can be split with a second session, stacked or side
+    by side. Each pane keeps its own remote PTY size, one pane owns the
+    keyboard and the quick bar, and the session sidebar collapses to a rail of
+    session badges (the choice is remembered).
+  - Half open like a laptop (tabletop), the terminal fills the upper half and
+    the lower half becomes a control deck: a strip of sessions and a grid of
+    large quick keys. Nothing is drawn across the fold.
+  - Half open like a book, the session list takes the left page and the
+    terminal the right, meeting at the fold.
+  - Folded, the session list opens with a "Needs you" section: waiting
+    sessions first, longest wait first.
+- Every terminal header now has a session switcher (tap the title) and, when
+  other sessions are waiting, an "N waiting" pill that jumps to the next one.
+- Hardware keyboard shortcuts: Ctrl+Shift+P switch session, Ctrl+Shift+N next
+  waiting session, Ctrl+Shift+S split, Ctrl+Shift+O other pane, Ctrl+Shift+B
+  sidebar. A terminal takes keyboard focus when it opens.
 - Browse and resume Claude Code chats on a saved host. A host's chat list reads
   the CLI's own transcripts (`~/.claude/projects`) over a separate SSH exec
   channel, groups conversations by project with title, last prompt, and age,
@@ -126,6 +144,19 @@ Known issues and tester support notes:
 
 ### Changed
 
+- A session that announced it needs you (an OSC 9 notification, which Claude
+  Code sends for permission prompts and at the end of a turn) now stays
+  "waiting" until you type into it. Before, every wait faded to idle after 30
+  seconds, so a prompt you had not seen yet dropped out of the Waiting filter.
+  Waits inferred only from silence still fade to idle.
+- A fold, rotation, split or keyboard change resizes the remote PTY and the
+  remote program repaints. For a session at rest that repaint is no longer
+  read as activity followed by a new "waiting".
+- Session rows show "Waiting for you" or "Idle" instead of the transport's
+  "xterm-256color shell connected".
+- Leaving the app with the back key and reopening it returns to the session
+  (and split) you had open, for as long as the app process is alive.
+- Updated ConnectBot `termlib` from 0.0.39 to 0.2.0.
 - Built-in theme colors now match corresponding current desktop tokens,
   including improved muted-text contrast. Stored theme IDs, picker order for
   existing themes, and the Mocha default are unchanged. Native terminal

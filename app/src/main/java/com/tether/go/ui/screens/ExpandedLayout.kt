@@ -24,8 +24,10 @@ import com.tether.go.ui.theme.LocalTetherTheme
 
 /**
  * Two-pane "desktop" shell used on wide windows (>= 840dp — unfolded foldables
- * and tablets): a fixed-width [sidebar] (the session list) on the left, a 1dp
- * divider, then the [detail] pane filling the rest.
+ * and tablets): a fixed-width [sidebar] (the session list, or its rail) on the
+ * left, a divider, then the [detail] pane filling the rest. In the book
+ * posture the caller sizes the sidebar to end at the fold and the divider to
+ * cover it.
  *
  * Purely structural — it owns no app state; the caller supplies both panes as
  * slots. On compact widths the app keeps its single-column back stack and this
@@ -37,6 +39,7 @@ fun ExpandedLayout(
   detail: @Composable () -> Unit,
   modifier: Modifier = Modifier,
   sidebarWidth: Dp = 320.dp,
+  dividerWidth: Dp = 1.dp,
 ) {
   val theme = LocalTetherTheme.current
   Row(modifier = modifier.fillMaxSize()) {
@@ -50,7 +53,7 @@ fun ExpandedLayout(
     }
     Box(
       modifier = Modifier
-        .width(1.dp)
+        .width(dividerWidth)
         .fillMaxHeight()
         .background(theme.border),
     )

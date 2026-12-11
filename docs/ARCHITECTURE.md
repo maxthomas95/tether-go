@@ -95,6 +95,28 @@ TetherGoApp (root)
         +-- SettingsScreen      (theme, terminal font, notifications, CLI defaults, about)
 ```
 
+- **Posture-aware layout.** `ui/fold/WindowPosture.kt` turns the window width
+  and the Jetpack WindowManager `FoldingFeature` into one of four postures with
+  a pure, unit-tested function: `Compact` (cover screen, slab phones),
+  `Expanded` (unfolded flat, tablets), `Tabletop` (half open, fold horizontal)
+  and `Book` (half open, fold vertical). `TetherGoApp` picks the layout from
+  it: the back stack alone on compact; the session sidebar (or its rail) beside
+  `TerminalWorkspace` on expanded and book, with the panes meeting at the fold
+  in book; `TabletopTerminal` (terminal above the fold, control deck below)
+  in tabletop. One back stack records what is open for every layout, so a fold
+  or unfold needs no hand-off. A split view (`ui/fold/SplitView.kt`) only
+  remembers the focused session's companion; navigation always points at one
+  focused session, which is the pane that owns the keyboard and quick bar.
+  Each visible terminal reports its own grid, so each pane has its own remote
+  PTY size. `WorkspaceMemory`, owned by the foreground service, keeps the
+  arrangement for the life of the process.
+- **Attention queue.** `session/AttentionQueue.kt` orders waiting sessions by
+  how long they have waited. It feeds the "Needs you" section, the header's
+  waiting pill, the switcher order and the rail. The passive `StatusDetector`
+  has three taps, none of which alter the stream: PTY output (as before), PTY
+  input (typing answers a wait the CLI announced with OSC 9, which otherwise
+  does not fade to idle) and PTY resize (a repaint right after a resize is not
+  activity for a session at rest).
 - **SessionManager** holds one runtime per session: an `SshTerminalSession`
   transport plus a persistent `termlib` `TerminalEmulator`. It exposes an
   observable `StateFlow<List<SessionUiModel>>` (metadata + derived status) for

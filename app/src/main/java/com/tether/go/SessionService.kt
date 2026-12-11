@@ -18,6 +18,7 @@ import com.tether.go.ssh.AndroidSshPrivateKeyStore
 import com.tether.go.ssh.SharedPreferencesSshHostStore
 import com.tether.go.ssh.SshCommandRunner
 import com.tether.go.ssh.SshStoredAuthResolver
+import com.tether.go.ui.fold.WorkspaceMemory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,9 @@ class SessionService : Service() {
     private set
   lateinit var sessionManager: SessionManager
     private set
+
+  /** The on-screen arrangement, so reopening the app returns to it. */
+  val workspace = WorkspaceMemory()
 
   private lateinit var notifications: NotificationService
   private var isForeground = false

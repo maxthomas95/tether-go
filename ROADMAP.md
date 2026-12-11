@@ -183,30 +183,40 @@ Status: **[done]**
 
 ## Phase 6 - Fold Workspace
 
-Status: **[planned]**
+Status: **[done on the emulator; needs a pass on the Razr Fold]**
 
 Goal: the app uses the fold instead of merely fitting on it.
 
-- [planned] Posture model from Jetpack WindowManager (`FoldingFeature`) plus
+- [done] Posture model from Jetpack WindowManager (`FoldingFeature`) plus
   window size, unit-tested as a pure function: cover, unfolded, tabletop, book.
-- [planned] Unfolded: the session sidebar collapses to a rail and back, and the
+- [done] Unfolded: the session sidebar collapses to a rail and back, and the
   choice is remembered.
-- [planned] Unfolded split view: open a second session beside or below the
+- [done] Unfolded split view: open a second session below or beside the
   first; each keeps its own PTY size; one has keyboard focus at a time.
-- [planned] Tabletop: terminal on the upper half, control deck on the lower
+- [done] Tabletop: terminal on the upper half, control deck on the lower
   half, nothing under the hinge.
-- [planned] Book posture: the list and terminal panes split at the hinge.
-- [planned] Terminal header: waiting count, "next waiting" and a session
-  switcher, so moving between sessions never needs the list.
-- [planned] Cover screen: sessions that need you are listed first.
-- [planned] Hardware keyboard: focus goes to the terminal when a session
-  opens; shortcuts for switcher, next waiting, split and close.
+- [done] Book posture: the list and terminal panes split at the hinge.
+- [done] Terminal header: waiting count that jumps to the next waiting
+  session, and a session switcher, so moving between sessions never needs the
+  list.
+- [done] Cover screen: sessions that need you are listed first, longest wait
+  first.
+- [done] A wait the CLI announced (OSC 9) stays "waiting" until you type into
+  that session, instead of fading to idle after 30 seconds; a repaint caused
+  by a fold or resize no longer reads as activity.
+- [done] The workspace (open session and split) survives fold, unfold and
+  leaving and reopening the app while the process lives.
+- [done] Hardware keyboard: focus goes to the terminal when a session opens;
+  Ctrl+Shift shortcuts for the switcher (P), next waiting (N), split (S),
+  other pane (O) and sidebar (B).
 
 Exit gate:
 
-- [planned] On the foldable emulator: open two sessions unfolded, fold, answer
+- [done] On the foldable emulator: open two sessions unfolded, fold, answer
   a waiting session from the cover screen, unfold, and find both sessions
   exactly as left, with matching remote PTY sizes at every step.
+- [planned] The same pass on the Razr Fold, including a real tabletop hinge
+  angle and a Bluetooth keyboard.
 
 ## Phase 7 - Intervene Faster
 
@@ -226,8 +236,9 @@ Goal: answering an agent takes one or two taps, in any posture.
 - [planned] Per-kind notification toggles (waiting, bell, idle) and no ping
   for the session currently on screen.
 - [planned] Pinch to set the terminal font size and keep it.
-- [planned] Refresh `termlib` to the current release (box drawing, text
-  shaping, accessibility) after a rendering regression pass.
+- [planned] Move `termlib` past 0.2.0 (adopted in Phase 6). 0.2.1 and later
+  need compile SDK 37, and 0.3.16 and later also need Compose 1.13, so this
+  rides on the SDK 37 upgrade and a rendering regression pass.
 
 ## Phase 8 - Session Management
 
