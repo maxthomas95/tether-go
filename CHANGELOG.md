@@ -153,6 +153,15 @@ Known issues and tester support notes:
   `--session-id` that was already taken. The SSH library is updated from 0.3.0
   to 0.6.12, which multiplexes channels.
 
+- Saved passwords and private keys work again after the phone has been unlocked
+  for more than five minutes. The Keystore key that protects them needs a
+  recent device authentication, and nothing asked for one: reconnect fell back
+  to a password field (useless for a key-only host), key import and password
+  save failed with "storage could not be updated", and the chat list asked for
+  a password that was already saved. The app now shows the system fingerprint
+  or screen-lock prompt when a stored credential is locked and then carries on
+  with what you asked for. A phone with no screen lock is told to set one.
+
 - Codex explicit resume recognizes profile/config option values (including
   short attached forms) rather than mistaking values named `resume` or `fork`
   for competing subcommands. Real selectors still fail closed.

@@ -7,12 +7,16 @@ import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.tether.go.notifications.NotificationService
+import com.tether.go.ui.security.ActivityCredentialUnlock
+import com.tether.go.ui.security.LocalCredentialUnlock
 
 class MainActivity : ComponentActivity() {
+  private val credentialUnlock = ActivityCredentialUnlock(this)
   private var boundService by mutableStateOf<SessionService?>(null)
   private var pendingSessionId by mutableStateOf<String?>(null)
 
@@ -34,11 +38,13 @@ class MainActivity : ComponentActivity() {
     setContent {
       val service = boundService
       if (service != null) {
-        TetherGoApp(
-          service = service,
-          pendingSessionId = pendingSessionId,
-          onPendingConsumed = { pendingSessionId = null },
-        )
+        CompositionLocalProvider(LocalCredentialUnlock provides credentialUnlock) {
+          TetherGoApp(
+            service = service,
+            pendingSessionId = pendingSessionId,
+            onPendingConsumed = { pendingSessionId = null },
+          )
+        }
       }
     }
   }

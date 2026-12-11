@@ -56,6 +56,7 @@ import com.tether.go.ui.components.SshAuthMode
 import com.tether.go.ui.components.SshAuthSection
 import com.tether.go.ui.components.TetherTextField
 import com.tether.go.ui.components.TetherTopBar
+import com.tether.go.ui.security.LocalCredentialUnlock
 import com.tether.go.ui.theme.LocalTetherTheme
 import java.util.UUID
 
@@ -79,6 +80,7 @@ fun NewSessionScreen(
   initialWorkingDir: String? = null,
 ) {
   val theme = LocalTetherTheme.current
+  val credentialUnlock = LocalCredentialUnlock.current
 
   var savedHosts by remember { mutableStateOf(hostStore.loadHosts()) }
   var savedKeys by remember {
@@ -147,10 +149,14 @@ fun NewSessionScreen(
       selectedKeyId = keyId
       authMode = SshAuthMode.PrivateKey
     } else if (passwordStore.hasPassword(record.id)) {
-      // Decrypting can fail when the Keystore key wants a fresher device
-      // unlock; the field then stays empty for the user to type.
-      password = runCatching { passwordStore.loadPassword(record.id) }.getOrNull().orEmpty()
       authMode = SshAuthMode.Password
+      // Prefill the saved password. If it is locked the system prompt comes
+      // first; if the user declines, the field stays empty for them to type.
+      credentialUnlock.withCredentials {
+        if (selectedHostId == record.id) {
+          password = runCatching { passwordStore.loadPassword(record.id) }.getOrNull().orEmpty()
+        }
+      }
     }
   }
 
@@ -179,7 +185,7 @@ fun NewSessionScreen(
     return record.id
   }
 
-  fun start() {
+  fun startNow() {
     // Event callbacks can run before recomposition. Never launch a cached preview.
     if (starting || host.isBlank() || username.isBlank()) return
     val parsedPort = parseSshPort(port) ?: return
@@ -232,6 +238,17 @@ fun NewSessionScreen(
       launched = startError == null
     } finally {
       if (!launched) starting = false
+    }
+  }
+
+  fun start() {
+    when {
+      // Reading the key decrypts it, so it must be unlocked first.
+      authMode == SshAuthMode.PrivateKey ->
+        credentialUnlock.withCredentials(onUnavailable = { keyError = it }) { startNow() }
+      // Saving the password is best effort: start either way.
+      rememberPassword -> credentialUnlock.withCredentials(onUnavailable = { startNow() }) { startNow() }
+      else -> startNow()
     }
   }
 

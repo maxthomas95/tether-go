@@ -292,6 +292,14 @@ Durable shared sessions are a later backend/agent problem, not a v0.1 requiremen
   Android Keystore under the app alias. The Keystore key requires recent device
   credential or strong biometric authentication before use. Optional
   private-key passphrases use the same encrypted store.
+- Authentication lapses five minutes after the last device unlock. Every screen
+  that reads or writes a stored credential goes through `CredentialUnlock`
+  first: it asks the Keystore (with a throwaway key of the same policy, never a
+  stored credential) whether keys are usable, and only if they are not shows
+  the system prompt (strong biometric or screen lock). The original action
+  then continues. A device with no screen lock is told to set one instead of
+  seeing a storage error. Nothing can prompt while the app is in the
+  background, so background reconnects must not depend on stored credentials.
 - Host records stay in the non-secret host store and include only host, port,
   username, timestamps, and an optional private-key id. They do not contain
   private key bytes or passphrases.

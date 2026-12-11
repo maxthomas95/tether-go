@@ -25,7 +25,9 @@ Passwords remain temporary in-memory connection input and are not persisted.
 Imported private keys and optional passphrases are stored separately from host
 records and are not written to plaintext preferences or logs. The Android
 Keystore key used for encrypted storage requires recent device credential or
-strong biometric authentication before use. Phone-owned notifications and
+strong biometric authentication before use; when a stored credential is needed
+and that authentication has lapsed, the app shows the system fingerprint or
+screen-lock prompt and then continues. Phone-owned notifications and
 push-to-talk voice input are implemented and still need release-candidate device
 validation.
 

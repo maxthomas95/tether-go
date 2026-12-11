@@ -2,7 +2,9 @@ package com.tether.go.ssh
 
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.Base64
@@ -16,6 +18,7 @@ private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
 private const val AES_GCM_TAG_BITS = 128
 private const val CIPHER_TEXT_VERSION = "v1"
 private const val KEY_AUTH_VALIDITY_SECONDS = 300
+private const val ACCESS_PROBE_KEY_ALIAS = "tether_go_credential_access_probe_v1"
 
 class SecureStorageException(
   message: String,
@@ -57,7 +60,7 @@ class AndroidKeystoreAesGcmStringCipher(
 ) : StringCipher {
   override fun encrypt(plaintext: String): String {
     val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-    cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+    cipher.init(Cipher.ENCRYPT_MODE, authBoundAesKey(keyAlias))
     val iv = cipher.iv
     val encryptedBytes = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))
     return listOf(
@@ -77,31 +80,77 @@ class AndroidKeystoreAesGcmStringCipher(
     val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
     cipher.init(
       Cipher.DECRYPT_MODE,
-      getOrCreateSecretKey(),
+      authBoundAesKey(keyAlias),
       GCMParameterSpec(AES_GCM_TAG_BITS, iv),
     )
     return String(cipher.doFinal(encryptedBytes), StandardCharsets.UTF_8)
   }
+}
 
-  private fun getOrCreateSecretKey(): SecretKey {
-    val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-    val existingKey = keyStore.getKey(keyAlias, null) as? SecretKey
-    if (existingKey != null) return existingKey
+/**
+ * The Keystore key behind [keyAlias], created on first use. Every credential
+ * key shares one policy: usable only for [KEY_AUTH_VALIDITY_SECONDS] after the
+ * user unlocks the device or passes the system credential prompt.
+ */
+private fun authBoundAesKey(keyAlias: String): SecretKey {
+  val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+  val existingKey = keyStore.getKey(keyAlias, null) as? SecretKey
+  if (existingKey != null) return existingKey
 
-    val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-    keyGenerator.init(
-      KeyGenParameterSpec.Builder(
-        keyAlias,
-        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-      )
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256)
-        .setUserAuthenticationRequired(true)
-        .applyUserAuthenticationParameters()
-        .build(),
+  val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+  keyGenerator.init(
+    KeyGenParameterSpec.Builder(
+      keyAlias,
+      KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
     )
-    return keyGenerator.generateKey()
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+      .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+      .setKeySize(256)
+      .setUserAuthenticationRequired(true)
+      .applyUserAuthenticationParameters()
+      .build(),
+  )
+  return keyGenerator.generateKey()
+}
+
+/**
+ * Asks the Keystore whether a credential key could be used right now, without
+ * touching any stored credential. It initializes a cipher with a throwaway key
+ * that has the same policy as the real ones; authorization is per device
+ * authentication, not per key, so the answer holds for all of them.
+ */
+class KeystoreCredentialAccessProbe(
+  private val isDeviceSecure: () -> Boolean,
+) : CredentialAccessProbe {
+  override fun check(): CredentialAccess {
+    if (!isDeviceSecure()) return CredentialAccess.NoScreenLock
+    return try {
+      initProbeCipher()
+      CredentialAccess.Ready
+    } catch (_: UserNotAuthenticatedException) {
+      CredentialAccess.Locked
+    } catch (_: KeyPermanentlyInvalidatedException) {
+      // The screen lock was replaced since the probe key was made.
+      recreateProbeKey()
+    } catch (_: Exception) {
+      // Unknown Keystore state: let the real operation run and report its own error.
+      CredentialAccess.Ready
+    }
+  }
+
+  private fun initProbeCipher() {
+    Cipher.getInstance(AES_GCM_TRANSFORMATION)
+      .init(Cipher.ENCRYPT_MODE, authBoundAesKey(ACCESS_PROBE_KEY_ALIAS))
+  }
+
+  private fun recreateProbeKey(): CredentialAccess = try {
+    KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.deleteEntry(ACCESS_PROBE_KEY_ALIAS)
+    initProbeCipher()
+    CredentialAccess.Ready
+  } catch (_: UserNotAuthenticatedException) {
+    CredentialAccess.Locked
+  } catch (_: Exception) {
+    CredentialAccess.Ready
   }
 }
 
