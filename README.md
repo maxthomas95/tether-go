@@ -179,6 +179,62 @@ ones. The global notification setting and active-terminal suppression still
 apply. These controls only affect phone-owned alerts, not desktop sessions or
 Android's notification permission.
 
+## Using a Foldable
+
+Tether Go lays itself out for the phone's posture. Screenshots are from the
+Pixel 9 Pro Fold emulator against a test host.
+
+| Posture | What you get |
+| --- | --- |
+| Folded (cover screen) | One column. The list opens with **Needs you**: waiting sessions first, longest wait first. |
+| Unfolded, flat | Session sidebar plus one terminal, or two in a split. |
+| Half open like a laptop (tabletop) | Terminal above the fold, control deck below it. |
+| Half open like a book | Session list on the left page, terminal on the right. |
+
+In any terminal:
+
+- Tap the **title** to switch sessions without going back to the list.
+- An **N waiting** pill appears when other sessions need you; tap it to jump
+  to the one that has waited longest.
+
+Unfolded:
+
+- **⋮ > Split view…** opens a second session below the first. From either
+  pane's **⋮** you can put them **Side by side**, **Close this pane**, or
+  **Show only this session**. Tap a pane to give it the keyboard; the quick
+  bar types into the pane with the accent line. Each pane has its own remote
+  terminal size.
+- **«** in the list header collapses the sidebar to a rail of session badges;
+  **»** brings it back. The choice is remembered.
+
+With a hardware keyboard, typing goes to the terminal as soon as a session
+opens. These shortcuts use Ctrl+Shift so plain Ctrl keys still reach the
+remote program:
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Shift+P | Switch session |
+| Ctrl+Shift+N | Next waiting session |
+| Ctrl+Shift+S | Open or close the split |
+| Ctrl+Shift+O | Other pane |
+| Ctrl+Shift+B | Collapse or expand the sidebar |
+
+A session that announced it needs you (Claude Code does this for permission
+prompts and at the end of a turn) stays **Waiting for you** until you type
+into it. A session that merely went quiet fades to **Idle** after 30 seconds.
+
+| Unfolded split | Side by side with the rail |
+| --- | --- |
+| ![Two sessions stacked beside the session list](docs/screenshots/fold/unfolded-split.png) | ![Two sessions side by side with the sidebar collapsed](docs/screenshots/fold/unfolded-side-by-side-rail.png) |
+
+| Tabletop | Book |
+| --- | --- |
+| ![Terminal above the fold and a key deck below](docs/screenshots/fold/tabletop.png) | ![Session list on the left page and terminal on the right](docs/screenshots/fold/book.png) |
+
+| Cover: needs you | Cover: waiting pill |
+| --- | --- |
+| ![Waiting sessions listed first on the cover screen](docs/screenshots/fold/cover-needs-you.png) | ![A terminal on the cover screen with a 1 waiting pill](docs/screenshots/fold/cover-waiting-pill.png) |
+
 ## Documentation
 
 | File | Contents |
