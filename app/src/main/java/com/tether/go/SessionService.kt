@@ -1,17 +1,22 @@
 package com.tether.go
 
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.widget.Toast
 import androidx.core.app.ServiceCompat
 import com.tether.go.notifications.NotificationService
 import com.tether.go.session.Session
 import com.tether.go.session.SessionManager
 import com.tether.go.session.SessionNotifier
 import com.tether.go.session.SharedPreferencesSessionStore
+import com.tether.go.session.TerminalClipboardSink
+import com.tether.go.session.terminalClipboardText
 import com.tether.go.settings.SettingsStore
 import com.tether.go.ssh.AndroidSshPasswordStore
 import com.tether.go.ssh.AndroidSshPrivateKeyStore
@@ -78,6 +83,7 @@ class SessionService : Service() {
     notifications = NotificationService(this)
     sessionManager = SessionManager(scope, hostStore, authResolver, SharedPreferencesSessionStore(this))
     sessionManager.notificationsEnabled = settings.notificationsEnabled()
+    sessionManager.clipboardSink = TerminalClipboardSink(::copyFromTerminal)
     sessionManager.notifier = object : SessionNotifier {
       override fun notifyWaiting(session: Session, isBell: Boolean) {
         val detail = session.workingDir
@@ -99,8 +105,44 @@ class SessionService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     // Satisfy the startForegroundService 5s contract immediately.
     startForegroundCompat(sessionManager.connectedCount())
+    if (intent?.action == ACTION_REPLY) handleReply(intent)
     return START_NOT_STICKY
   }
+
+  /** A notification's Reply action: type the line into that session's PTY. */
+  private fun handleReply(intent: Intent) {
+    val sessionId = intent.getStringExtra(NotificationService.EXTRA_SESSION_ID) ?: return
+    val sent = sessionManager.sendLine(sessionId, notifications.replyText(intent))
+    // Clearing the notification also ends the reply field's progress spinner.
+    notifications.cancelSession(sessionId)
+    if (!sent) {
+      Toast.makeText(this, "Reply not sent: the session is not connected", Toast.LENGTH_SHORT).show()
+    }
+    // A reply to a stale notification may have started the service with
+    // nothing connected (after the app was killed); do not leave it running.
+    if (sessionManager.connectedCount() == 0) {
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+      isForeground = false
+      stopSelf()
+    }
+  }
+
+  /** OSC 52: a remote program asked to copy text. Honors the user's setting. */
+  private fun copyFromTerminal(session: Session, text: String) {
+    val accepted = terminalClipboardText(text, settings.terminalClipboardEnabled()) ?: return
+    val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+    runCatching { clipboard.setPrimaryClip(ClipData.newPlainText("Tether Go terminal", accepted)) }
+    // Android 13+ shows its own "copied" confirmation.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+      Toast.makeText(this, "Copied from ${session.label}", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  fun setTerminalClipboardEnabled(enabled: Boolean) {
+    settings.setTerminalClipboardEnabled(enabled)
+  }
+
+  fun terminalClipboardEnabled(): Boolean = settings.terminalClipboardEnabled()
 
   fun setAppForeground(foreground: Boolean) {
     sessionManager.setAppForeground(foreground)
@@ -151,6 +193,14 @@ class SessionService : Service() {
   }
 
   companion object {
+    private const val ACTION_REPLY = "com.tether.go.action.REPLY"
+
     fun intent(context: android.content.Context): Intent = Intent(context, SessionService::class.java)
+
+    /** Start intent for a notification reply to [sessionId]; the text arrives as a RemoteInput result. */
+    fun replyIntent(context: android.content.Context, sessionId: String): Intent =
+      Intent(context, SessionService::class.java)
+        .setAction(ACTION_REPLY)
+        .putExtra(NotificationService.EXTRA_SESSION_ID, sessionId)
   }
 }

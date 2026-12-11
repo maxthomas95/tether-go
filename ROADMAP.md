@@ -220,22 +220,31 @@ Exit gate:
 
 ## Phase 7 - Intervene Faster
 
-Status: **[planned]**
+Status: **[in progress; first slice done on the emulator]**
 
 Goal: answering an agent takes one or two taps, in any posture.
 
-- [planned] Editable quick bar with a second row of keys; sticky Ctrl, Alt and
-  Shift; Shift+Enter; paste; page up and down.
-- [planned] Tap URLs and OSC 8 hyperlinks to open them.
-- [planned] OSC 52 copy to the Android clipboard (write-only, with a size cap).
+- [done] Quick bar with a second row of keys that can be hidden; sticky Ctrl,
+  Alt and Shift (tap for one key, tap again to lock); a new-line key; paste;
+  page up and down, home and end. In tabletop the same keys fill the deck.
+- [done] Tap OSC 8 hyperlinks to open them. Only `http` and `https` links
+  leave the app.
+- [done] OSC 52 copy to the Android clipboard: write-only, dropped above
+  100,000 characters, with a switch in Settings.
+- [done] Reply from the notification: a line of text typed into PTY stdin
+  exactly as if entered on the keyboard, after the device is unlocked.
+- [done] No ping for a session that is on screen (landed with Phase 6).
+- [planned] Edit which keys the quick bar shows.
+- [planned] Tap plain-text URLs. `termlib` 0.2.0 only reports OSC 8 links.
 - [planned] Quick replies: saved one-tap lines (for example "yes", "continue",
   "run the tests"), per CLI.
-- [planned] Notification actions: reply with text, approve, or deny from the
-  notification. Input is typed into PTY stdin exactly as if entered on the
-  quick bar.
-- [planned] Per-kind notification toggles (waiting, bell, idle) and no ping
-  for the session currently on screen.
-- [planned] Pinch to set the terminal font size and keep it.
+- [planned] Per-kind notification toggles (waiting, bell, idle).
+- [planned] Pinch to set the terminal font size and keep it. `termlib` 0.2.0
+  zooms on pinch but does not report the new size, so this waits for a newer
+  `termlib`.
+- [decided against] One-tap approve or deny from the notification. The app
+  never reads terminal output, so the notification cannot show what would be
+  approved; a typed reply keeps that decision with the person.
 - [planned] Move `termlib` past 0.2.0 (adopted in Phase 6). 0.2.1 and later
   need compile SDK 37, and 0.3.16 and later also need Compose 1.13, so this
   rides on the SDK 37 upgrade and a rendering regression pass.

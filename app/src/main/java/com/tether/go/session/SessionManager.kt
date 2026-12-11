@@ -17,6 +17,7 @@ import com.tether.go.ssh.SshTerminalSession
 import com.tether.go.ssh.SshTerminalState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +49,9 @@ data class SessionUiModel(
       SessionStatus.Connecting, SessionStatus.Disconnected, SessionStatus.Error -> statusMessage
     }
 }
+
+/** Gap between a reply's text and its Enter, so a TUI does not read them as one paste. */
+private const val REPLY_ENTER_DELAY_MS = 150L
 
 /**
  * Sink for phone-owned notifications. Implemented by the foreground service so
@@ -137,6 +141,9 @@ class SessionManager(
 
   /** Wired by the foreground service; null in tests / before the service binds. */
   var notifier: SessionNotifier? = null
+
+  /** Where OSC 52 copy requests go; null drops them. */
+  var clipboardSink: TerminalClipboardSink? = null
   var notificationsEnabled: Boolean = true
 
   /** Sessions whose terminals are on screen right now (two in a split view). */
@@ -297,6 +304,28 @@ class SessionManager(
     runtimes[sessionId]?.sshSession?.disconnect(message = "Disconnected")
   }
 
+  /**
+   * Type [text] into a connected session and press Enter, exactly as if it
+   * had been entered on the keyboard: the bytes go to PTY stdin and nothing
+   * else changes. Used by the notification's Reply action. Returns false when
+   * there is nothing to send or the session is not connected.
+   */
+  fun sendLine(sessionId: String, text: CharSequence?): Boolean {
+    val line = replyLine(text) ?: return false
+    val runtime = runtimes[sessionId] ?: return false
+    if (runtime.state.value.phase != SshTerminalPhase.Connected) return false
+    val bytes = line.toByteArray(Charsets.UTF_8)
+    detector.noteUserInput(sessionId, bytes)
+    runtime.sshSession.sendInput(bytes)
+    // Enter goes separately: a TUI reads text and Enter arriving in one chunk
+    // as a paste, and would insert a line break instead of submitting.
+    scope.launch {
+      delay(REPLY_ENTER_DELAY_MS)
+      runtime.sshSession.sendInput(byteArrayOf('\r'.code.toByte()))
+    }
+    return true
+  }
+
   fun removeSession(sessionId: String) {
     val runtime = runtimes.remove(sessionId) ?: return
     runtime.collectJob?.cancel()
@@ -421,6 +450,9 @@ class SessionManager(
         detector.noteResize(runtime.session.id)
         runtime.sshSession.resize(size)
       },
+      // OSC 52: the remote program asks to copy text (yank in vim/tmux, an
+      // agent's "copy" action). Write-only; the sink applies the user's setting.
+      onClipboardCopy = { text -> clipboardSink?.copy(runtime.session, text) },
     )
     terminal.applyColorScheme(
       ansiColors = appearance.ansiPalette,

@@ -235,6 +235,32 @@ into it. A session that merely went quiet fades to **Idle** after 30 seconds.
 | --- | --- |
 | ![Waiting sessions listed first on the cover screen](docs/screenshots/fold/cover-needs-you.png) | ![A terminal on the cover screen with a 1 waiting pill](docs/screenshots/fold/cover-waiting-pill.png) |
 
+## Answering Quickly
+
+The quick bar above the keyboard (the deck below the fold in tabletop) is for
+answering an agent without hunting through the on-screen keyboard.
+
+- **First row:** keyboard, voice, **⋯**, Esc, ↑, ↓, Enter, 1, 2, 3, Y, N and a
+  new-line key that adds a line without sending.
+- **Second row:** Ctrl, Alt, Shift, Tab, ←, →, PgUp, PgDn, Home, End, ^C, ^D,
+  / and Paste. **⋯** hides or shows this row.
+- **Ctrl, Alt and Shift are sticky.** Tap once to apply to the next key (from
+  the bar or the keyboard); tap again to lock; tap a third time to release.
+- **Links** a program marks as hyperlinks open in the browser when tapped.
+  Only web links are opened.
+- **Clipboard.** A remote program can copy text to the phone's clipboard (a
+  yank in vim or tmux, an agent's copy action). It cannot read the clipboard.
+  Turn this off in **Settings > Terminal**.
+- **Reply from the notification.** When a session needs you, the notification
+  has a **Reply** action: type a line, send it, and it is typed into that
+  session followed by Enter. Android asks you to unlock the phone first.
+  There is no one-tap approve: the app does not read what the agent printed,
+  so it cannot show you what you would be approving.
+
+| Quick bar | Reply from the notification |
+| --- | --- |
+| ![A terminal with the two-row quick bar](docs/screenshots/intervene/quick-bar.png) | ![A session notification with a reply being typed](docs/screenshots/intervene/notification-reply.png) |
+
 ## Documentation
 
 | File | Contents |

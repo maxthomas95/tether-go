@@ -30,6 +30,20 @@ class SettingsStore(context: Context) {
     prefs.edit().putBoolean(KEY_NOTIFICATIONS, enabled).apply()
   }
 
+  /** Whether remote programs may put text on the clipboard (OSC 52). */
+  fun terminalClipboardEnabled(): Boolean = prefs.getBoolean(KEY_TERMINAL_CLIPBOARD, true)
+
+  fun setTerminalClipboardEnabled(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_TERMINAL_CLIPBOARD, enabled).apply()
+  }
+
+  /** Whether the quick bar shows its second row (modifiers, navigation, paste). */
+  fun quickBarSecondRow(): Boolean = prefs.getBoolean(KEY_QUICK_BAR_SECOND_ROW, true)
+
+  fun setQuickBarSecondRow(shown: Boolean) {
+    prefs.edit().putBoolean(KEY_QUICK_BAR_SECOND_ROW, shown).apply()
+  }
+
   /** Whether the session sidebar is collapsed to a rail on wide windows. */
   fun sidebarCollapsed(): Boolean = prefs.getBoolean(KEY_SIDEBAR_COLLAPSED, false)
 
@@ -55,5 +69,7 @@ class SettingsStore(context: Context) {
     private const val KEY_NOTIFICATIONS = "notifications_enabled"
     private const val KEY_CHAT_LAUNCH_FLAGS = "chat_launch_flags"
     private const val KEY_SIDEBAR_COLLAPSED = "sidebar_collapsed"
+    private const val KEY_QUICK_BAR_SECOND_ROW = "quick_bar_second_row"
+    private const val KEY_TERMINAL_CLIPBOARD = "terminal_clipboard"
   }
 }

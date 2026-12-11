@@ -57,6 +57,25 @@ Known issues and tester support notes:
 
 ### Added
 
+- Faster answers from the terminal:
+  - The quick bar has a second row (the "⋯" key hides it, and the choice is
+    remembered): sticky Ctrl, Alt and Shift, Tab, arrows, PgUp, PgDn, Home,
+    End, ^C, ^D, "/" and Paste. A modifier applies to the next key from the
+    bar or the keyboard; tap it twice to lock it. The first row gains a
+    new-line key that adds a line without sending. Tabletop shows the same
+    keys as a deck.
+  - Paste goes through the terminal emulator, so programs that ask for
+    bracketed paste get it.
+  - Links a program marks as hyperlinks (OSC 8) open in the browser when
+    tapped. Only `http` and `https` links are opened.
+  - A remote program can copy text to the phone's clipboard (OSC 52), for
+    example a yank in vim or tmux. Copies over 100,000 characters are dropped,
+    the remote can never read the clipboard, and **Settings > Terminal** can
+    turn this off.
+  - Session notifications have a **Reply** action that types one line into
+    that session and presses Enter, without opening the app. Android asks for
+    the device to be unlocked first. Control characters are removed from the
+    reply and it is capped at 2,000 characters.
 - Fold workspace. The app now lays itself out for the phone's posture instead
   of only its width:
   - Unfolded, a terminal can be split with a second session, stacked or side
@@ -144,6 +163,8 @@ Known issues and tester support notes:
 
 ### Changed
 
+- Output that follows your typing counts as activity even when the keyboard
+  opening had just resized the terminal.
 - A session that announced it needs you (an OSC 9 notification, which Claude
   Code sends for permission prompts and at the end of a turn) now stays
   "waiting" until you type into it. Before, every wait faded to idle after 30
