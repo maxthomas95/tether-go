@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tether.go.session.AttentionQueue
 import com.tether.go.session.SessionListFilter
 import com.tether.go.session.SessionListQuery
 import com.tether.go.session.SessionStatus
@@ -82,7 +83,8 @@ fun SessionListScreen(
   hosts: List<SshHostRecord> = emptyList(),
   onOpenHostChats: (String) -> Unit = {},
   onAddHost: () -> Unit = {},
-  selectedSessionId: String? = null,
+  selectedSessionIds: Set<String> = emptySet(),
+  onCollapseSidebar: (() -> Unit)? = null,
 ) {
   val theme = LocalTetherTheme.current
   var renameTarget by remember { mutableStateOf<SessionUiModel?>(null) }
@@ -101,6 +103,9 @@ fun SessionListScreen(
       actions = {
         TopBarTextAction(label = "Hosts", onClick = onOpenHosts)
         TopBarTextAction(label = "Settings", onClick = onOpenSettings)
+        if (onCollapseSidebar != null) {
+          TopBarTextAction(label = "«", onClick = onCollapseSidebar)
+        }
       },
     )
 
@@ -129,16 +134,44 @@ fun SessionListScreen(
       } else {
         // Keep fuzzy search results flat and ranked; regrouping by host would
         // hide the best match. An empty search retains the familiar host groups.
+        // Sessions waiting on the user lead the list, longest wait first, so
+        // the cover screen opens on what needs a reply. Search results and the
+        // Waiting filter already rank or select them, so they stay as they
+        // are; so do sessions already open beside the list, which would
+        // otherwise jump around as the user answers them.
+        val needsYou = if (query.isSearching || query.filter != SessionListFilter.All) {
+          emptyList()
+        } else {
+          AttentionQueue.waitingElsewhere(visibleSessions, selectedSessionIds)
+        }
+        val needsYouIds = needsYou.mapTo(HashSet()) { it.session.id }
         val groups = if (query.isSearching) {
           mapOf(null to visibleSessions)
         } else {
-          visibleSessions.groupBy { it.session.host }
+          visibleSessions.filterNot { it.session.id in needsYouIds }.groupBy { it.session.host }
+        }
+        val sessionCard: @Composable (SessionUiModel) -> Unit = { model ->
+          SessionCard(
+            model = model,
+            canReconnect = canReconnect(model.session.id),
+            selected = model.session.id in selectedSessionIds,
+            onOpen = { onOpenSession(model.session.id) },
+            onRename = { renameTarget = model },
+            onDisconnect = { onDisconnect(model.session.id) },
+            onReconnect = { onReconnect(model.session.id) },
+            onRemove = { onRemove(model.session.id) },
+            onToggleMuted = { onSetMuted(model.session.id, !model.session.notificationsMuted) },
+          )
         }
         LazyColumn(
           modifier = Modifier.fillMaxSize(),
           contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          if (needsYou.isNotEmpty()) {
+            item(key = "header-needs-you") { NeedsYouHeader(count = needsYou.size) }
+            items(needsYou, key = { it.session.id }) { model -> sessionCard(model) }
+          }
           groups.forEach { (host, hostSessions) ->
             if (host != null) {
               item(key = "header-$host") {
@@ -149,19 +182,7 @@ fun SessionListScreen(
                 )
               }
             }
-            items(hostSessions, key = { it.session.id }) { model ->
-              SessionCard(
-                model = model,
-                canReconnect = canReconnect(model.session.id),
-                selected = model.session.id == selectedSessionId,
-                onOpen = { onOpenSession(model.session.id) },
-                onRename = { renameTarget = model },
-                onDisconnect = { onDisconnect(model.session.id) },
-                onReconnect = { onReconnect(model.session.id) },
-                onRemove = { onRemove(model.session.id) },
-                onToggleMuted = { onSetMuted(model.session.id, !model.session.notificationsMuted) },
-              )
-            }
+            items(hostSessions, key = { it.session.id }) { model -> sessionCard(model) }
           }
         }
       }
@@ -306,6 +327,30 @@ private fun SessionSearchControls(
 }
 
 @Composable
+private fun NeedsYouHeader(count: Int) {
+  val theme = LocalTetherTheme.current
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(top = 8.dp, bottom = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = "NEEDS YOU",
+      color = theme.statusWaiting,
+      style = MaterialTheme.typography.labelMedium,
+      fontWeight = FontWeight.SemiBold,
+      modifier = Modifier.weight(1f),
+    )
+    Text(
+      text = "$count waiting",
+      color = theme.statusWaiting,
+      style = MaterialTheme.typography.labelSmall,
+    )
+  }
+}
+
+@Composable
 private fun SessionGroupHeader(host: String, activeCount: Int, total: Int) {
   val theme = LocalTetherTheme.current
   Row(
@@ -401,7 +446,7 @@ private fun SessionCard(
       }
       if (model.status != SessionStatus.Running) {
         Text(
-          text = model.statusMessage,
+          text = model.statusLine,
           color = if (model.status == SessionStatus.Error) theme.statusDead else theme.textMuted,
           style = MaterialTheme.typography.labelSmall,
           maxLines = 1,

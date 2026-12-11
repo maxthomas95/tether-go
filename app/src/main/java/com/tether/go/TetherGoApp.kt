@@ -12,22 +12,46 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import com.tether.go.session.AttentionQueue
 import com.tether.go.session.SessionListQuery
 import com.tether.go.session.SessionUiModel
 import com.tether.go.session.TerminalAppearance
+import com.tether.go.ui.components.SessionSwitcherSheet
+import com.tether.go.ui.fold.EXPANDED_WIDTH_DP
+import com.tether.go.ui.fold.SplitView
+import com.tether.go.ui.fold.WindowPosture
+import com.tether.go.ui.fold.WorkspaceShortcut
+import com.tether.go.ui.fold.reconcile
+import com.tether.go.ui.fold.rememberHinge
+import com.tether.go.ui.fold.resolvePosture
+import com.tether.go.ui.fold.splitAtHinge
+import com.tether.go.ui.fold.workspaceShortcutFor
 import com.tether.go.ui.nav.Screen
 import com.tether.go.ui.screens.EmptyDetailPane
 import com.tether.go.ui.screens.ExpandedLayout
@@ -35,25 +59,24 @@ import com.tether.go.ui.screens.HostChatsScreen
 import com.tether.go.ui.screens.HostEditorScreen
 import com.tether.go.ui.screens.HostsScreen
 import com.tether.go.ui.screens.NewSessionScreen
+import com.tether.go.ui.screens.SESSION_RAIL_WIDTH
 import com.tether.go.ui.screens.SessionListScreen
+import com.tether.go.ui.screens.SessionRail
+import com.tether.go.ui.screens.SessionSwitching
 import com.tether.go.ui.screens.SettingsScreen
+import com.tether.go.ui.screens.SplitActions
+import com.tether.go.ui.screens.TabletopTerminal
 import com.tether.go.ui.screens.TerminalScreen
-import com.tether.go.ui.theme.TetherGoTheme
+import com.tether.go.ui.screens.TerminalWorkspace
 import com.tether.go.ui.security.rememberCredentialAction
+import com.tether.go.ui.theme.TetherGoTheme
 import com.tether.go.ui.theme.TetherTheme
 import com.tether.go.ui.theme.TetherThemes
 import org.connectbot.terminal.TerminalDimensions
 
 private const val APP_VERSION = "v0.1.0"
 private val DEFAULT_TERMINAL_SIZE = TerminalDimensions(rows = 32, columns = 96)
-
-/**
- * Window width (post-inset) at or above which we switch to the two-pane desktop
- * layout. 840dp is the Material "Expanded" width breakpoint — it matches the
- * unfolded inner screen of book-style foldables and tablets, while the cover
- * screen and all phones stay below it and keep the single-column UI.
- */
-private val EXPANDED_WIDTH = 840.dp
+private val SIDEBAR_WIDTH = 320.dp
 
 private fun appearanceFor(theme: TetherTheme) = TerminalAppearance(
   foreground = theme.terminalFg,
@@ -78,22 +101,34 @@ private class TetherNav(
   val onSessionCreated: (String) -> Unit = { replace(Screen.Terminal(it)) }
 }
 
+/** What the session switcher was opened to do. */
+private sealed interface SessionPick {
+  /** Show the picked session where [fromSessionId] is now. */
+  data class Replace(val fromSessionId: String) : SessionPick
+
+  /** Open the picked session in a second pane beside [focusedSessionId]. */
+  data class OpenBeside(val focusedSessionId: String) : SessionPick
+}
+
 /**
  * Application root. Reads the stores and [com.tether.go.session.SessionManager]
  * from the bound [SessionService] (the process-scoped owner), tracks the
- * selected theme/font, and renders one of two layouts off the current window
- * width:
- *  - **compact** (< [EXPANDED_WIDTH]) — the single-column in-memory back stack,
- *    unchanged from the phone build;
- *  - **expanded** (>= [EXPANDED_WIDTH]) — a persistent session-list sidebar plus
- *    a detail pane (the selected terminal, or New session / Hosts / Settings).
+ * selected theme/font, and lays the app out for the window's posture
+ * ([resolvePosture]):
+ *  - **compact** (cover screen, slab phones): the single-column back stack;
+ *  - **expanded** (unfolded flat, tablets): the session sidebar, which can
+ *    collapse to a rail, beside a detail pane that holds one terminal or two;
+ *  - **book** (half open, fold vertical): the same two panes meeting at the fold;
+ *  - **tabletop** (half open, fold horizontal): a terminal above the fold and a
+ *    control deck below it.
  *
- * Both layouts render screens through the shared [ScreenContent], so there is a
- * single definition per screen. The back stack and the detail selection are
- * hoisted above the width branch and synced on a fold/unfold flip, so switching
- * screens keeps the session you were looking at (the activity is not recreated —
- * `MainActivity` declares the relevant `configChanges`). Connect actions promote
- * the service to the foreground so sessions survive backgrounding.
+ * Navigation always points at one focused session. One back stack records
+ * what is open for every layout, and a split only remembers the focused
+ * session's companion, so folding and unfolding keep what you were looking
+ * at with no hand-off between layouts. The
+ * activity is not recreated: `MainActivity` declares the relevant
+ * `configChanges`. Connect actions promote the service to the foreground so
+ * sessions survive backgrounding.
  */
 @Composable
 fun TetherGoApp(
@@ -108,6 +143,7 @@ fun TetherGoApp(
   var themeName by remember { mutableStateOf(settings.themeName()) }
   var fontSize by remember { mutableIntStateOf(settings.fontSize()) }
   var notificationsEnabled by remember { mutableStateOf(service.notificationsEnabled()) }
+  var sidebarCollapsed by remember { mutableStateOf(settings.sidebarCollapsed()) }
   val theme = TetherThemes.byName(themeName)
 
   // Under forced edge-to-edge (targetSdk 35+) the system bars are transparent and
@@ -134,35 +170,181 @@ fun TetherGoApp(
   }
 
   TetherGoTheme(theme) {
-    // Hoisted above the width branch so it survives a fold/unfold (which only
-    // reconfigures, never recreates, the activity). `backStack` drives compact;
-    // `detail` drives the expanded detail pane (null = empty placeholder).
-    val backStack = remember { mutableStateListOf<Screen>(Screen.SessionList) }
-    var detail by remember { mutableStateOf<Screen?>(null) }
+    // Hoisted above the layout choice so it survives a fold/unfold (which only
+    // reconfigures, never recreates, the activity). `backStack` is the one
+    // record of what is open: compact shows its top, and a wide window shows
+    // its top in the detail pane (the empty placeholder when that is the
+    // list). `split` is the focused session's companion on a wide window.
+    // A reopened activity starts from the arrangement the process remembers.
+    val workspace = service.workspace
+    val restored: Screen? = remember {
+      workspace.focusedSessionId
+        ?.takeIf { manager.sessionMetadata(it) != null }
+        ?.let { Screen.Terminal(it) }
+    }
+    val backStack = remember {
+      mutableStateListOf<Screen>(Screen.SessionList).apply { restored?.let { add(it) } }
+    }
+    var split by remember { mutableStateOf(workspace.split.takeIf { restored != null }) }
+    var picker by remember { mutableStateOf<SessionPick?>(null) }
+    var lastFocusedId by remember { mutableStateOf<String?>(null) }
+    val hinge = rememberHinge()
+    val density = LocalDensity.current
+    var contentOrigin by remember { mutableStateOf(IntOffset.Zero) }
+    // Set by the layout below; the key handler sits above it in the tree.
+    val shortcutHandler = remember { mutableStateOf<(WorkspaceShortcut) -> Boolean>({ false }) }
 
     fun pop() {
       if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = theme.bgPrimary) {
+    /** Put [screen] in the wide detail pane; null empties it. */
+    fun setDetail(screen: Screen?) {
+      backStack.clear()
+      backStack.add(Screen.SessionList)
+      if (screen != null && screen !is Screen.SessionList) backStack.add(screen)
+    }
+
+    Surface(
+      modifier = Modifier
+        .fillMaxSize()
+        .onPreviewKeyEvent { event ->
+          if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+          val shortcut = workspaceShortcutFor(
+            keyCode = event.key.nativeKeyCode,
+            ctrl = event.isCtrlPressed,
+            shift = event.isShiftPressed,
+            alt = event.isAltPressed,
+          )
+          shortcut != null && shortcutHandler.value(shortcut)
+        },
+      color = theme.bgPrimary,
+    ) {
       // Keep the Surface full-bleed so the themed background paints behind the
       // transparent system bars, but inset the actual screen content with
       // safeDrawingPadding so nothing draws under the status bar or the gesture/
-      // nav bar. BoxWithConstraints then gives us the post-inset content width —
-      // exactly the space we're deciding whether to split into two panes.
-      BoxWithConstraints(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-        val expanded = maxWidth >= EXPANDED_WIDTH
+      // nav bar. BoxWithConstraints then gives us the post-inset content size,
+      // and its position in the window locates the fold inside it.
+      BoxWithConstraints(
+        modifier = Modifier
+          .fillMaxSize()
+          .safeDrawingPadding()
+          .onGloballyPositioned { contentOrigin = it.positionInWindow().round() },
+      ) {
+        val posture = resolvePosture(maxWidth.value, hinge)
+        val twoPane = maxWidth >= EXPANDED_WIDTH_DP.dp || posture == WindowPosture.Book
+        val sessionIds = sessions.mapTo(HashSet()) { it.session.id }
+        val current: Screen = backStack.last()
+        val detail: Screen? = current.takeUnless { it is Screen.SessionList }
+        val focusedId = (current as? Screen.Terminal)?.sessionId
+        val activeSplit = if (twoPane && focusedId != null) split.reconcile(focusedId, sessionIds) else null
+        val onScreen = setOfNotNull(focusedId, activeSplit?.companionId)
+        SideEffect {
+          workspace.focusedSessionId = focusedId
+          workspace.split = split
+        }
 
-        // Carry the current screen across a layout flip so unfolding while
-        // viewing terminal X keeps X open (and vice-versa).
-        LaunchedEffect(expanded) {
-          if (expanded) {
-            detail = backStack.lastOrNull()?.takeUnless { it is Screen.SessionList }
+        // Forget a split that stopped making sense (its companion was removed,
+        // or became the focused session).
+        LaunchedEffect(activeSplit, twoPane, focusedId) {
+          if (twoPane && focusedId != null && split != activeSplit) split = activeSplit
+        }
+
+        // On the cover screen only one half of a split fits. Moving to the
+        // other half there swaps which one is remembered, so unfolding brings
+        // back both.
+        LaunchedEffect(focusedId) {
+          val previous = lastFocusedId
+          val remembered = split
+          if (!twoPane && remembered != null && focusedId == remembered.companionId &&
+            previous != null && previous != focusedId && previous in sessionIds
+          ) {
+            split = remembered.focusCompanion(previous)
+          }
+          if (focusedId != null) lastFocusedId = focusedId
+        }
+
+        // A removed session must not stay on screen as an empty shell.
+        LaunchedEffect(sessionIds, focusedId, twoPane) {
+          if (focusedId == null || focusedId in sessionIds) return@LaunchedEffect
+          if (twoPane) {
+            val companion = split?.companionId?.takeIf { it in sessionIds }
+            split = null
+            setDetail(companion?.let { Screen.Terminal(it) })
           } else {
-            val current = detail
-            backStack.clear()
-            backStack.add(Screen.SessionList)
-            if (current != null && current !is Screen.SessionList) backStack.add(current)
+            pop()
+          }
+        }
+
+        /**
+         * Show [toId] where [fromId] is (the focused pane when null). A session
+         * is never shown twice: asking for the one in the other pane moves
+         * focus there instead.
+         */
+        fun showSession(fromId: String?, toId: String) {
+          if (!twoPane) {
+            // Replace rather than stack terminals, so back returns to the list.
+            if (backStack.lastOrNull() is Screen.Terminal) backStack.removeAt(backStack.lastIndex)
+            backStack.add(Screen.Terminal(toId))
+            return
+          }
+          val shownSplit = activeSplit
+          val fromCompanion = shownSplit != null && fromId == shownSplit.companionId
+          when {
+            shownSplit == null || focusedId == null -> setDetail(Screen.Terminal(toId))
+            toId == focusedId -> Unit
+            toId == shownSplit.companionId -> if (!fromCompanion) {
+              split = shownSplit.focusCompanion(focusedId)
+              setDetail(Screen.Terminal(toId))
+            }
+            fromCompanion -> split = shownSplit.copy(companionId = toId)
+            else -> setDetail(Screen.Terminal(toId))
+          }
+        }
+
+        fun focusCompanion() {
+          val shownSplit = activeSplit ?: return
+          val focused = focusedId ?: return
+          split = shownSplit.focusCompanion(focused)
+          setDetail(Screen.Terminal(shownSplit.companionId))
+        }
+
+        fun openBeside(focused: String, sessionId: String) {
+          if (sessionId == focused) return
+          // The new session takes the second pane and the focus.
+          split = SplitView(companionId = focused, companionFirst = true)
+          setDetail(Screen.Terminal(sessionId))
+        }
+
+        fun toggleSidebar() {
+          sidebarCollapsed = !sidebarCollapsed
+          settings.setSidebarCollapsed(sidebarCollapsed)
+        }
+
+        val switching = SessionSwitching(
+          sessions = sessions,
+          onScreen = onScreen,
+          onSwitch = ::showSession,
+          onPick = { picker = SessionPick.Replace(it) },
+        )
+
+        SideEffect {
+          shortcutHandler.value = { shortcut ->
+            when (shortcut) {
+              WorkspaceShortcut.SwitchSession -> focusedId?.let { picker = SessionPick.Replace(it) }
+              WorkspaceShortcut.NextWaiting ->
+                AttentionQueue.next(
+                  sessions.filterNot { it.session.id in onScreen && it.session.id != focusedId },
+                  currentId = focusedId,
+                )?.let { showSession(focusedId, it.session.id) }
+              WorkspaceShortcut.OtherPane -> focusCompanion()
+              WorkspaceShortcut.ToggleSplit -> when {
+                activeSplit != null -> split = null
+                twoPane && focusedId != null -> picker = SessionPick.OpenBeside(focusedId)
+              }
+              WorkspaceShortcut.ToggleSidebar -> if (twoPane) toggleSidebar()
+            }
+            true
           }
         }
 
@@ -170,70 +352,113 @@ fun TetherGoApp(
         // whichever layout is active.
         LaunchedEffect(pendingSessionId) {
           val target = pendingSessionId ?: return@LaunchedEffect
-          if (manager.sessionMetadata(target) != null) {
-            val terminal = Screen.Terminal(target)
-            if (expanded) {
-              detail = terminal
-            } else if (backStack.lastOrNull() != terminal) {
-              backStack.add(terminal)
-            }
-          }
+          if (manager.sessionMetadata(target) != null && target != focusedId) showSession(focusedId, target)
           onPendingConsumed()
         }
 
-        if (expanded) {
+        // One definition of how a screen is rendered, shared by every layout.
+        val render: @Composable (Screen, TetherNav, (() -> Unit)?) -> Unit = { screen, nav, onCollapseSidebar ->
+          ScreenContent(
+            screen = screen,
+            nav = nav,
+            service = service,
+            sessions = sessions,
+            theme = theme,
+            selectedSessionIds = if (screen is Screen.SessionList && twoPane) onScreen else emptySet(),
+            onCollapseSidebar = onCollapseSidebar,
+            switching = switching,
+            sessionListQuery = sessionListQuery,
+            onSessionListQueryChange = { sessionListQuery = it },
+            fontSize = fontSize,
+            themeName = themeName,
+            onThemeChange = { themeName = it; settings.setThemeName(it) },
+            onFontSizeChange = { fontSize = it; settings.setFontSize(it) },
+            notificationsEnabled = notificationsEnabled,
+            onNotificationsChange = { notificationsEnabled = it; service.setNotificationsEnabled(it) },
+            ensureForeground = ::ensureForeground,
+          )
+        }
+
+        val tabletopFold = hinge
+          ?.takeIf { posture == WindowPosture.Tabletop && focusedId != null }
+          ?.let { splitAtHinge(it, contentStartPx = contentOrigin.y, contentExtentPx = constraints.maxHeight) }
+
+        if (tabletopFold != null && focusedId != null) {
+          val leave = { if (twoPane) setDetail(null) else pop() }
+          BackHandler(onBack = leave)
+          TabletopTerminal(
+            sessionId = focusedId,
+            upperHeight = with(density) { tabletopFold.firstPx.toDp() },
+            foldGap = with(density) { tabletopFold.gapPx.toDp() },
+            manager = manager,
+            fontSize = fontSize,
+            switching = switching,
+            onBack = leave,
+            onEnsureForeground = ::ensureForeground,
+          )
+        } else if (twoPane) {
           // Hardware back closes a secondary screen (New session / Hosts /
           // Settings) back to the empty pane; terminals don't trap back.
-          BackHandler(enabled = detail != null && detail !is Screen.Terminal) { detail = null }
+          BackHandler(enabled = detail != null && detail !is Screen.Terminal) { setDetail(null) }
 
           val sidebarNav = TetherNav(
-            open = { detail = it },
-            replace = { detail = it },
-            back = { detail = null },
+            open = { screen ->
+              if (screen is Screen.Terminal) showSession(focusedId, screen.sessionId) else setDetail(screen)
+            },
+            replace = { setDetail(it) },
+            back = { setDetail(null) },
           )
+          // In the book posture the two panes meet at the fold; flat, the
+          // sidebar keeps its width or collapses to a rail.
+          val bookFold = hinge
+            ?.takeIf { posture == WindowPosture.Book }
+            ?.let { splitAtHinge(it, contentStartPx = contentOrigin.x, contentExtentPx = constraints.maxWidth) }
+          val railShown = sidebarCollapsed && bookFold == null
 
           ExpandedLayout(
+            sidebarWidth = when {
+              bookFold != null -> with(density) { bookFold.firstPx.toDp() }
+              railShown -> SESSION_RAIL_WIDTH
+              else -> SIDEBAR_WIDTH
+            },
+            dividerWidth = bookFold?.let { with(density) { it.gapPx.toDp() } }?.coerceAtLeast(1.dp) ?: 1.dp,
             sidebar = {
-              ScreenContent(
-                screen = Screen.SessionList,
-                nav = sidebarNav,
-                service = service,
-                sessions = sessions,
-                theme = theme,
-                selectedSessionId = (detail as? Screen.Terminal)?.sessionId,
-                sessionListQuery = sessionListQuery,
-                onSessionListQueryChange = { sessionListQuery = it },
-                fontSize = fontSize,
-                themeName = themeName,
-                onThemeChange = { themeName = it; settings.setThemeName(it) },
-                onFontSizeChange = { fontSize = it; settings.setFontSize(it) },
-                notificationsEnabled = notificationsEnabled,
-                onNotificationsChange = { notificationsEnabled = it; service.setNotificationsEnabled(it) },
-                ensureForeground = ::ensureForeground,
-              )
+              if (railShown) {
+                SessionRail(
+                  sessions = sessions,
+                  onScreen = onScreen,
+                  onOpenSession = { showSession(focusedId, it) },
+                  onExpand = ::toggleSidebar,
+                  onNewSession = sidebarNav.newSession,
+                )
+              } else {
+                render(Screen.SessionList, sidebarNav, (::toggleSidebar).takeIf { bookFold == null })
+              }
             },
             detail = {
-              val current = detail
-              if (current == null || current is Screen.SessionList) {
-                EmptyDetailPane()
-              } else {
-                ScreenContent(
-                  screen = current,
-                  nav = sidebarNav,
-                  service = service,
-                  sessions = sessions,
-                  theme = theme,
-                  selectedSessionId = null,
-                  sessionListQuery = sessionListQuery,
-                  onSessionListQueryChange = { sessionListQuery = it },
+              val shown = detail
+              when {
+                shown == null || shown is Screen.SessionList -> EmptyDetailPane()
+                shown is Screen.Terminal -> TerminalWorkspace(
+                  focusedId = shown.sessionId,
+                  split = activeSplit,
+                  forceStacked = bookFold != null,
+                  manager = manager,
                   fontSize = fontSize,
-                  themeName = themeName,
-                  onThemeChange = { themeName = it; settings.setThemeName(it) },
-                  onFontSizeChange = { fontSize = it; settings.setFontSize(it) },
-                  notificationsEnabled = notificationsEnabled,
-                  onNotificationsChange = { notificationsEnabled = it; service.setNotificationsEnabled(it) },
-                  ensureForeground = ::ensureForeground,
+                  switching = switching,
+                  splitActions = SplitActions(
+                    onOpenSplit = { picker = SessionPick.OpenBeside(shown.sessionId) },
+                    onCloseSplit = { keep ->
+                      split = null
+                      setDetail(Screen.Terminal(keep))
+                    },
+                    onFocusCompanion = ::focusCompanion,
+                    onToggleOrientation = { split = activeSplit?.toggleOrientation() },
+                  ),
+                  onBack = { setDetail(null) },
+                  onEnsureForeground = ::ensureForeground,
                 )
+                else -> render(shown, sidebarNav, null)
               }
             },
           )
@@ -249,22 +474,27 @@ fun TetherGoApp(
             back = { pop() },
           )
 
-          ScreenContent(
-            screen = backStack.last(),
-            nav = stackNav,
-            service = service,
+          render(backStack.last(), stackNav, null)
+        }
+
+        picker?.let { request ->
+          val fromId = when (request) {
+            is SessionPick.Replace -> request.fromSessionId
+            is SessionPick.OpenBeside -> request.focusedSessionId
+          }
+          SessionSwitcherSheet(
+            title = if (request is SessionPick.OpenBeside) "OPEN BESIDE THIS SESSION" else "SWITCH SESSION",
             sessions = sessions,
-            theme = theme,
-            selectedSessionId = null,
-            sessionListQuery = sessionListQuery,
-            onSessionListQueryChange = { sessionListQuery = it },
-            fontSize = fontSize,
-            themeName = themeName,
-            onThemeChange = { themeName = it; settings.setThemeName(it) },
-            onFontSizeChange = { fontSize = it; settings.setFontSize(it) },
-            notificationsEnabled = notificationsEnabled,
-            onNotificationsChange = { notificationsEnabled = it; service.setNotificationsEnabled(it) },
-            ensureForeground = ::ensureForeground,
+            currentId = fromId,
+            disabledIds = if (request is SessionPick.OpenBeside) setOf(fromId) else emptySet(),
+            onPick = { picked ->
+              picker = null
+              when (request) {
+                is SessionPick.Replace -> if (picked != fromId) showSession(fromId, picked)
+                is SessionPick.OpenBeside -> openBeside(fromId, picked)
+              }
+            },
+            onDismiss = { picker = null },
           )
         }
       }
@@ -286,7 +516,9 @@ private fun ScreenContent(
   service: SessionService,
   sessions: List<SessionUiModel>,
   theme: TetherTheme,
-  selectedSessionId: String?,
+  selectedSessionIds: Set<String>,
+  onCollapseSidebar: (() -> Unit)?,
+  switching: SessionSwitching,
   sessionListQuery: SessionListQuery,
   onSessionListQueryChange: (SessionListQuery) -> Unit,
   fontSize: Int,
@@ -322,7 +554,8 @@ private fun ScreenContent(
       hosts = service.hostStore.loadHosts(),
       onOpenHostChats = { nav.open(Screen.HostChats(it)) },
       onAddHost = { nav.open(Screen.HostEditor(hostId = null)) },
-      selectedSessionId = selectedSessionId,
+      selectedSessionIds = selectedSessionIds,
+      onCollapseSidebar = onCollapseSidebar,
     )
 
     is Screen.NewSession -> NewSessionScreen(
@@ -346,6 +579,7 @@ private fun ScreenContent(
       sessionId = screen.sessionId,
       manager = manager,
       fontSize = fontSize,
+      switching = switching,
       onBack = nav.back,
       onEnsureForeground = ensureForeground,
     )

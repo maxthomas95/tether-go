@@ -14,8 +14,10 @@ with a mobile quick bar, host & key management, and settings (theme + font),
 backed by a `SessionManager` that owns multiple phone-owned SSH session runtimes
 with persistent `termlib` emulators. Direct SSH, host-key TOFU, encrypted
 private-key storage, phone-owned notifications, and push-to-talk voice input are
-in place. The current roadmap focus is release-candidate validation and v0.1
-hardening.
+in place. The UI is posture-aware for book-style foldables (cover, unfolded
+split view, tabletop, book; see `ui/fold/`). The current roadmap focus is
+release-candidate validation, v0.1 hardening, and the fold-first phases in
+`ROADMAP.md`.
 
 ## Core Principle
 

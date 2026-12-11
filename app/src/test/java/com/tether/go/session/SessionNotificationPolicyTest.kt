@@ -19,6 +19,18 @@ class SessionNotificationPolicyTest {
   }
 
   @Test
+  fun bothSessionsOfASplitViewAreQuietWhileOnScreen() {
+    val other = session.copy(id = "another-session")
+    val split = setOf(session.id, other.id)
+
+    assertFalse(eligible(model = session, appForeground = true, visibleSessionIds = split))
+    assertFalse(eligible(model = other, appForeground = true, visibleSessionIds = split))
+    assertTrue(eligible(model = session.copy(id = "third"), appForeground = true, visibleSessionIds = split))
+    // Out of the foreground nothing is on screen, whatever was last shown.
+    assertTrue(eligible(model = other, appForeground = false, visibleSessionIds = split))
+  }
+
+  @Test
   fun globalSettingSuppressesEveryOtherwiseEligibleSession() {
     for (foreground in listOf(false, true)) {
       for (activeId in listOf(null, session.id, "another-session")) {
@@ -78,11 +90,12 @@ class SessionNotificationPolicyTest {
     appForeground: Boolean = true,
     activeSessionId: String? = null,
     connected: Boolean = true,
+    visibleSessionIds: Set<String>? = null,
   ): Boolean = shouldNotifySession(
     session = model,
     notificationsEnabled = notificationsEnabled,
     appForeground = appForeground,
-    activeSessionId = activeSessionId,
+    visibleSessionIds = visibleSessionIds ?: setOfNotNull(activeSessionId),
     connected = connected,
   )
 

@@ -30,6 +30,13 @@ class SettingsStore(context: Context) {
     prefs.edit().putBoolean(KEY_NOTIFICATIONS, enabled).apply()
   }
 
+  /** Whether the session sidebar is collapsed to a rail on wide windows. */
+  fun sidebarCollapsed(): Boolean = prefs.getBoolean(KEY_SIDEBAR_COLLAPSED, false)
+
+  fun setSidebarCollapsed(collapsed: Boolean) {
+    prefs.edit().putBoolean(KEY_SIDEBAR_COLLAPSED, collapsed).apply()
+  }
+
   /** Claude flags applied when resuming or starting chats from a host's chat list. */
   fun chatLaunchFlags(): Set<String> =
     prefs.getStringSet(KEY_CHAT_LAUNCH_FLAGS, null)?.toSet() ?: emptySet()
@@ -47,5 +54,6 @@ class SettingsStore(context: Context) {
     private const val KEY_FONT_SIZE = "font_size"
     private const val KEY_NOTIFICATIONS = "notifications_enabled"
     private const val KEY_CHAT_LAUNCH_FLAGS = "chat_launch_flags"
+    private const val KEY_SIDEBAR_COLLAPSED = "sidebar_collapsed"
   }
 }

@@ -20,6 +20,11 @@ enum class DetectedState { Starting, Running, Waiting, Idle }
  * Output flowing -> Running. No remote hooks are used; we are only an SSH client,
  * so unlike desktop there is no end-of-turn hook signal to lean on.
  *
+ * A wait inferred from silence is a guess, so it decays to Idle. A wait the CLI
+ * announced with an OSC 9 notification is not: the session stays Waiting until
+ * the user types into it ([noteUserInput]), however long that takes, so a
+ * prompt asked ten minutes ago is still in the attention queue.
+ *
  * All methods must be called on the same (Main) thread that backs [scope].
  */
 class StatusDetector(
@@ -28,6 +33,7 @@ class StatusDetector(
   private val idleTimeoutMs: Long = 30_000,
   private val debounceMs: Long = 500,
   private val bellCoalesceMs: Long = 2_000,
+  private val resizeRepaintMs: Long = 1_500,
   private val now: () -> Long = { System.currentTimeMillis() },
 ) {
   private val esc = Char(27)
@@ -40,6 +46,9 @@ class StatusDetector(
   private val states = HashMap<String, DetectedState>()
   private val buffers = HashMap<String, String>()
   private val lastBellAt = HashMap<String, Long>()
+  private val lastResizeAt = HashMap<String, Long>()
+  /** Sessions that announced they need the user and have not been typed into since. */
+  private val unanswered = HashSet<String>()
   private val silenceJobs = HashMap<String, Job>()
   private val debounceJobs = HashMap<String, Job>()
 
@@ -63,6 +72,7 @@ class StatusDetector(
     silenceJobs.remove(sessionId)?.cancel()
     debounceJobs.remove(sessionId)?.cancel()
     buffers.remove(sessionId)
+    unanswered.remove(sessionId)
     states[sessionId] = DetectedState.Starting
     onStateChange?.invoke(sessionId, DetectedState.Starting)
   }
@@ -71,6 +81,8 @@ class StatusDetector(
     states.remove(sessionId)
     buffers.remove(sessionId)
     lastBellAt.remove(sessionId)
+    lastResizeAt.remove(sessionId)
+    unanswered.remove(sessionId)
     silenceJobs.remove(sessionId)?.cancel()
     debounceJobs.remove(sessionId)?.cancel()
   }
@@ -92,9 +104,13 @@ class StatusDetector(
     val buffer = if (combined.length > bufferMax) combined.takeLast(bufferMax) else combined
     buffers[sessionId] = buffer
 
+    val announced = oscNotification.containsMatchIn(buffer)
+    if (!announced && isRepaintAfterResize(sessionId)) return
+
     silenceJobs.remove(sessionId)?.cancel()
 
-    if (oscNotification.containsMatchIn(buffer)) {
+    if (announced) {
+      unanswered.add(sessionId)
       transition(sessionId, DetectedState.Waiting)
       buffers[sessionId] = ""
     } else {
@@ -108,10 +124,52 @@ class StatusDetector(
         transition(sessionId, DetectedState.Waiting)
       }
       delay((idleTimeoutMs - waitingTimeoutMs).coerceAtLeast(0))
-      val afterWaiting = states[sessionId]
-      if (afterWaiting == DetectedState.Waiting || afterWaiting == DetectedState.Running) {
-        transition(sessionId, DetectedState.Idle)
-      }
+      decayToIdle(sessionId)
+    }
+  }
+
+  /**
+   * The size tap: called when the terminal view changes the PTY size (a fold,
+   * a rotation, a split, the keyboard). The remote program repaints in
+   * response; for a session at rest that repaint is not activity, and must not
+   * turn into a fresh "waiting" once it goes quiet.
+   */
+  fun noteResize(sessionId: String) {
+    if (states.containsKey(sessionId)) lastResizeAt[sessionId] = now()
+  }
+
+  private fun isRepaintAfterResize(sessionId: String): Boolean {
+    val resizedAt = lastResizeAt[sessionId] ?: return false
+    if (now() - resizedAt >= resizeRepaintMs) return false
+    val state = states[sessionId]
+    // Only while no transition is pending: a session that is working keeps
+    // its normal cadence.
+    return (state == DetectedState.Waiting || state == DetectedState.Idle) && debounceJobs[sessionId] == null
+  }
+
+  /**
+   * The input tap: called with each chunk sent to the remote PTY. It only
+   * observes; the bytes go to SSH unchanged. Typing answers an announced wait,
+   * so the session may decay to Idle again. Replies the terminal emulator
+   * sends by itself (cursor position, device attributes) are not the user.
+   */
+  fun noteUserInput(sessionId: String, data: ByteArray) {
+    if (isTerminalReply(data)) return
+    if (!unanswered.remove(sessionId)) return
+    // The remote usually echoes, which restarts the silence timer. If it does
+    // not, the wait still has to end.
+    if (silenceJobs[sessionId]?.isActive == true) return
+    silenceJobs[sessionId] = scope.launch {
+      delay(idleTimeoutMs)
+      decayToIdle(sessionId)
+    }
+  }
+
+  private fun decayToIdle(sessionId: String) {
+    if (sessionId in unanswered) return
+    val current = states[sessionId]
+    if (current == DetectedState.Waiting || current == DetectedState.Running) {
+      transition(sessionId, DetectedState.Idle)
     }
   }
 
@@ -132,5 +190,34 @@ class StatusDetector(
     if (current == state) return
     states[sessionId] = state
     onStateChange?.invoke(sessionId, state)
+  }
+}
+
+private const val ESC_BYTE: Byte = 27
+
+/**
+ * Whether [data], a chunk bound for the remote PTY, is a report the terminal
+ * emulator generated in reply to a query (cursor position, device attributes,
+ * status, window size, focus change, OSC/DCS answers) rather than something
+ * the user typed. Key presses never end in these final bytes, apart from a
+ * modified F3, which is rare enough to misread.
+ */
+internal fun isTerminalReply(data: ByteArray): Boolean {
+  if (data.size < 3 || data[0] != ESC_BYTE) return false
+  return when (data[1].toInt().toChar()) {
+    ']', 'P' -> true
+    '[' -> {
+      val final = data.last().toInt().toChar()
+      val params = data.copyOfRange(2, data.size - 1)
+      when {
+        params.isEmpty() -> final == 'I' || final == 'O'
+        final in "Rcnty" -> params.all { byte ->
+          val c = byte.toInt().toChar()
+          c in '0'..'9' || c in ";?>=$"
+        }
+        else -> false
+      }
+    }
+    else -> false
   }
 }

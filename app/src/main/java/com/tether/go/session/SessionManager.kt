@@ -32,7 +32,22 @@ data class SessionUiModel(
   val status: SessionStatus,
   val statusMessage: String,
   val hostKeyPrompt: SshHostKeyPrompt?,
-)
+  /** When the session last started waiting for the user; null unless it is waiting now. */
+  val waitingSinceMillis: Long? = null,
+) {
+  /**
+   * What the list says under a session: the state the user cares about. The
+   * transport's own wording ("xterm-256color shell connected") is only useful
+   * while connecting or after a failure.
+   */
+  val statusLine: String
+    get() = when (status) {
+      SessionStatus.Waiting -> "Waiting for you"
+      SessionStatus.Idle -> "Idle"
+      SessionStatus.Running -> "Running"
+      SessionStatus.Connecting, SessionStatus.Disconnected, SessionStatus.Error -> statusMessage
+    }
+}
 
 /**
  * Sink for phone-owned notifications. Implemented by the foreground service so
@@ -124,13 +139,20 @@ class SessionManager(
   var notifier: SessionNotifier? = null
   var notificationsEnabled: Boolean = true
 
-  private var activeSessionId: String? = null
+  /** Sessions whose terminals are on screen right now (two in a split view). */
+  private val visibleSessionIds = LinkedHashSet<String>()
+  private val waitingSince = HashMap<String, Long>()
   private var appForeground: Boolean = true
 
   init {
     detector.setOnStateChange { sessionId, detected ->
       detectedStates[sessionId] = detected
-      if (detected == DetectedState.Waiting) maybeNotify(sessionId, isBell = false)
+      if (detected == DetectedState.Waiting) {
+        if (sessionId !in waitingSince) waitingSince[sessionId] = clock()
+        maybeNotify(sessionId, isBell = false)
+      } else {
+        waitingSince.remove(sessionId)
+      }
       recompute()
     }
     detector.setOnBell { sessionId -> maybeNotify(sessionId, isBell = true) }
@@ -140,10 +162,17 @@ class SessionManager(
     recompute()
   }
 
-  /** The session whose terminal is currently open (suppresses its own pings). */
-  fun setActiveSession(sessionId: String?) {
-    activeSessionId = sessionId
-    if (sessionId != null) notifier?.cancel(sessionId)
+  /**
+   * A session's terminal came on screen or left it. A visible session does not
+   * ping the user while the app is in the foreground.
+   */
+  fun setSessionVisible(sessionId: String, visible: Boolean) {
+    if (visible) {
+      visibleSessionIds += sessionId
+      notifier?.cancel(sessionId)
+    } else {
+      visibleSessionIds -= sessionId
+    }
   }
 
   fun setAppForeground(foreground: Boolean) {
@@ -276,6 +305,8 @@ class SessionManager(
     notifier?.cancel(sessionId)
     states.remove(sessionId)
     detectedStates.remove(sessionId)
+    waitingSince.remove(sessionId)
+    visibleSessionIds -= sessionId
     store.deleteSession(sessionId)
     recompute()
   }
@@ -317,6 +348,7 @@ class SessionManager(
           // Stop the passive detector so a stale silence timer can't fire a
           // notification after the connection has dropped.
           detector.reset(session.id)
+          waitingSince.remove(session.id)
         }
         recompute()
       }
@@ -379,8 +411,16 @@ class SessionManager(
       initialCols = appearance.initialCols,
       defaultForeground = appearance.foreground,
       defaultBackground = appearance.background,
-      onKeyboardInput = { data -> runtime.sshSession.sendInput(data) },
-      onResize = { size -> runtime.sshSession.resize(size) },
+      onKeyboardInput = { data ->
+        // Passive side-channel: typing answers a session that was waiting.
+        // The bytes go to the PTY unchanged.
+        detector.noteUserInput(runtime.session.id, data)
+        runtime.sshSession.sendInput(data)
+      },
+      onResize = { size ->
+        detector.noteResize(runtime.session.id)
+        runtime.sshSession.resize(size)
+      },
     )
     terminal.applyColorScheme(
       ansiColors = appearance.ansiPalette,
@@ -440,6 +480,7 @@ class SessionManager(
         status = status,
         statusMessage = state.message,
         hostKeyPrompt = state.hostKeyPrompt,
+        waitingSinceMillis = waitingSince[runtime.session.id].takeIf { status == SessionStatus.Waiting },
       )
     }
   }
@@ -450,7 +491,7 @@ class SessionManager(
       session = session,
       notificationsEnabled = notificationsEnabled,
       appForeground = appForeground,
-      activeSessionId = activeSessionId,
+      visibleSessionIds = visibleSessionIds,
       connected = states[sessionId]?.phase == SshTerminalPhase.Connected,
     )
     if (!eligible) return
