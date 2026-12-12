@@ -8,7 +8,7 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
 
 ### Changed
 
-- Build toolchain: Gradle 9.9.3, Android Gradle Plugin 9.5.3, Kotlin 2.5.0
+- Build toolchain: Gradle 9.9.3, Android Gradle Plugin 9.5.3, Kotlin 2.4.21
   and Compose BOM 2026.12.00 (Compose 1.13). The app now compiles against
   API 37.1, which Compose 1.13 requires; the target SDK stays at 36, so
   runtime behavior on the phone is not opted in to anything new.

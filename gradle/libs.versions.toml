@@ -7,7 +7,9 @@ composeBom = "2026.12.00"
 connectbotTermlib = "0.2.0"
 connectbotSshlib = "0.6.12"
 junit = "4.13.2"
-kotlin = "2.5.0"
+# Held below 2.4.30: CodeQL (a required check) cannot extract newer Kotlin yet.
+# See the matching ignore in .github/dependabot.yml.
+kotlin = "2.4.21"
 lifecycle = "2.9.4"
 kotlinxCoroutines = "1.11.0"
 # 7.3.1 and later fix AGP 9+ Java output paths (SCANGRADLE-410); see app's Kotlin override.
