@@ -2,7 +2,7 @@ name: Dependency graph
 
 # GitHub cannot read Gradle dependencies from build files, so Dependabot
 # alerts and dependency review only know what this workflow submits: the
-# resolved dependency set of the commit on main.
+# dependencies packaged into the APK, as resolved for the commit on main.
 on:
   push:
     branches: [main]
@@ -42,3 +42,11 @@ jobs:
 
       - name: Resolve and submit dependencies
         uses: gradle/actions/dependency-submission@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
+        with:
+          # Only what ships in the app. Without this the graph also holds the
+          # Android Gradle Plugin's own dependencies (Netty, Guava and others)
+          # and its tests' dependencies: dozens of alerts for code that is
+          # never packaged and that only an AGP update can change.
+          # Build-tool versions are still kept current by Dependabot's weekly
+          # version updates, which read the Gradle files directly.
+          dependency-graph-include-configurations: (debug|release)RuntimeClasspath
