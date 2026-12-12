@@ -107,4 +107,11 @@ Reported on every pull request but not required:
 
 Dependabot opens weekly grouped updates for Gradle dependencies and GitHub
 Actions. Gradle dependencies reach GitHub's dependency graph through the
-`Dependency graph` workflow on main, which is what Dependabot alerts read.
+`Dependency graph` workflow on main, which is what Dependabot alerts read. It
+submits only the dependencies packaged into the APK, so an alert means
+something that ships. Advisories against build tooling (the Android Gradle
+Plugin and what it pulls in) do not raise alerts; the weekly version updates
+are what keep those current.
+
+Before a release, read the open Dependabot alerts and merge or consciously
+defer any security update.
