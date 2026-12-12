@@ -55,6 +55,16 @@ jobs:
             exit 1
           fi
 
+      - name: Write the release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        # The changelog section for this version, with its hard-wrapped lines
+        # joined: GitHub renders a line end in a release body as a line break.
+        # Fails here, before the build, if the section is missing.
+        run: |
+          mkdir -p out/notes
+          python3 tools/release/release_notes.py "$RELEASE_TAG" "$GITHUB_REPOSITORY" > out/notes/notes.md
+
       - name: Set up JDK
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
@@ -62,14 +72,14 @@ jobs:
           java-version: "21"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           # The default list includes the legacy "tools" package, which the SDK
           # repository no longer serves; AGP fetches platforms/build-tools itself.
           packages: platform-tools
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Run unit tests and Android lint
         run: ./gradlew test lint --no-daemon
@@ -101,6 +111,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload the release notes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-notes-${{ github.ref_name }}
+          path: out/notes/notes.md
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
     name: Publish pre-release
     needs: build
@@ -109,52 +127,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      # Only the changelog is read here; no project code runs with write access.
-      - name: Check out the changelog
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-          sparse-checkout: CHANGELOG.md
-          sparse-checkout-cone-mode: false
-
+      # Nothing is checked out here: no project code runs with write access.
       - name: Download the verified assets
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: android-release-${{ github.ref_name }}
           path: out/release/
 
-      - name: Write release notes
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          # The changelog section for this version, up to the next "## " heading.
-          awk -v heading="## [$version]" '
-            index($0, heading) == 1 { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md > section.md
-          if ! grep -q '[^[:space:]]' section.md; then
-            echo "::error::CHANGELOG.md has no \"## [$version]\" section. See RELEASE.md."
-            exit 1
-          fi
-          {
-            cat section.md
-            echo
-            echo "## Installing"
-            echo
-            echo "This APK is debug-signed for sideloading; release signing is not configured yet."
-            echo "Each build is signed with a different debug key, so Android will not install it"
-            echo "over an earlier build: uninstall the previous build first. Saved hosts, keys and"
-            echo "sessions are removed with it."
-            echo
-            echo "Verify the download before installing:"
-            echo
-            echo '```bash'
-            echo "sha256sum -c SHA256SUMS"
-            echo "gh attestation verify tether-go-$RELEASE_TAG.apk --repo $GITHUB_REPOSITORY"
-            echo '```'
-          } > notes.md
+      - name: Download the release notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes-${{ github.ref_name }}
+          path: out/notes/
 
       - name: Publish the pre-release
         env:
@@ -164,12 +148,12 @@ jobs:
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # A re-run replaces the assets of the existing release.
             gh release upload "$RELEASE_TAG" out/release/* --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$RELEASE_TAG" --notes-file notes.md --prerelease --repo "$GITHUB_REPOSITORY"
+            gh release edit "$RELEASE_TAG" --notes-file out/notes/notes.md --prerelease --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$RELEASE_TAG" out/release/* \
               --repo "$GITHUB_REPOSITORY" \
               --title "$RELEASE_TAG" \
-              --notes-file notes.md \
+              --notes-file out/notes/notes.md \
               --prerelease \
               --verify-tag
           fi
