@@ -129,6 +129,11 @@ TetherGoApp (root)
   `http`/`https` only, `TerminalLinks.kt`), copy to the clipboard (OSC 52,
   write-only, size-capped, user switch, `TerminalSideChannels.kt`) and ring
   the bell. Nothing reads or rewrites the output stream for these.
+- **Session details.** `session/SessionDetails.kt` builds the details sheet's
+  rows as a pure function. The launch command shown there is built from a copy
+  of the profile whose environment values are replaced, so no code path can
+  put a value on screen. Live facts (connected-since, last PTY size, host-key
+  fingerprint) come from `SessionManager.runtimeInfo`.
 - **Notification reply.** The session notification's Reply action starts the
   foreground service with a `RemoteInput` result; `SessionManager.sendLine`
   strips control characters (`replyLine`) and writes the line, then Enter, to

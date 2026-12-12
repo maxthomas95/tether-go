@@ -170,6 +170,29 @@ search. Filtering never disconnects a session or changes the terminal selected
 in the tablet/foldable detail pane. Search and filter choices survive navigation
 and fold/unfold changes while the app UI remains open.
 
+Tap a host name to fold its sessions away; the header then shows how many
+sessions it holds and how many are live, and the choice survives restarts.
+Sessions that are waiting for you still appear under **Needs you**. The host's
+**⋮** menu has **Disconnect all** and **Remove ended…**, which lists what it
+will remove and asks first. Removing a session never touches the host.
+
+Each session's **⋮** menu also has:
+
+- **Details**: status, endpoint, host-key fingerprint, working directory, the
+  launch command, flags, conversation id, terminal size and time connected.
+  Environment variables are listed by name; values are never shown. The same
+  sheet is **Session details** in the terminal's **⋮** menu.
+- **Duplicate**: a copy with the same host, credential, CLI, directory, flags
+  and environment, connected right away when a saved credential allows it. The
+  copy starts its own conversation.
+
+**Restart** in the terminal's **⋮** menu reconnects in one step; a Claude
+session resumes its conversation.
+
+| Session details | A duplicate with its own conversation |
+| --- | --- |
+| ![The session details sheet](docs/screenshots/sessions/details.png) | ![A duplicated session connected beside the original](docs/screenshots/sessions/duplicate.png) |
+
 Each session's **⋮** menu has **Mute notifications** / **Unmute notifications**.
 Muted rows show **Notifications muted**. This preference survives app restarts;
 previously saved sessions start unmuted. Muting dismisses an existing alert for

@@ -52,6 +52,7 @@ import com.tether.go.session.toSessionStatus
 import com.tether.go.ssh.SshTerminalPhase
 import com.tether.go.ssh.SshTerminalState
 import com.tether.go.ui.components.HostKeyPromptDialog
+import com.tether.go.ui.components.SessionDetailsSheet
 import com.tether.go.ui.components.StatusDot
 import com.tether.go.ui.components.TetherTextField
 import com.tether.go.ui.security.rememberCredentialAction
@@ -158,6 +159,10 @@ fun TerminalHeader(
   val connected = sshState.phase == SshTerminalPhase.Connected || status == SessionStatus.Connecting
   val waitingElsewhere = AttentionQueue.waitingElsewhere(switching.sessions, switching.onScreen)
   var menuOpen by remember { mutableStateOf(false) }
+  var showDetails by remember { mutableStateOf(false) }
+  // A restart happens on a session that is already connected, so the
+  // foreground service is already up.
+  val reconnect = rememberReconnect(sessionId, manager, onEnsureForeground = {})
 
   Row(
     modifier = modifier
@@ -239,16 +244,43 @@ fun TerminalHeader(
             onClick = { menuOpen = false; item.onClick() },
           )
         }
+        DropdownMenuItem(
+          text = { Text("Session details") },
+          onClick = { menuOpen = false; showDetails = true },
+        )
         if (connected) {
+          DropdownMenuItem(
+            text = { Text("Restart") },
+            onClick = {
+              menuOpen = false
+              // Connecting again closes the current connection first. Without
+              // a saved credential, drop to the password prompt instead.
+              if (manager.canReconnectSilently(sessionId)) {
+                reconnect.withStoredCredential()
+              } else {
+                manager.disconnect(sessionId)
+              }
+            },
+          )
           DropdownMenuItem(
             text = { Text("Disconnect", color = theme.statusDead) },
             onClick = { menuOpen = false; manager.disconnect(sessionId) },
           )
         }
-        if (menu.isEmpty() && !connected) {
-          DropdownMenuItem(text = { Text("Not connected", color = theme.textMuted) }, enabled = false, onClick = {})
-        }
       }
+    }
+  }
+
+  if (showDetails) {
+    val model = switching.sessions.firstOrNull { it.session.id == sessionId }
+    if (model == null) {
+      showDetails = false
+    } else {
+      SessionDetailsSheet(
+        model = model,
+        runtimeInfo = { manager.runtimeInfo(sessionId) },
+        onDismiss = { showDetails = false },
+      )
     }
   }
 }

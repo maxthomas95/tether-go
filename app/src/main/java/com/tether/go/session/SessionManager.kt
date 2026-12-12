@@ -125,6 +125,10 @@ class SessionManager(
     var collectJob: Job? = null
     /** The conversation's transcript is known to exist, so launch with resume. */
     var resumeKnown: Boolean = false
+    /** When the current connection reached its shell; null while not connected. */
+    var connectedSinceMillis: Long? = null
+    /** The grid last sent to the remote PTY. */
+    var ptySize: TerminalDimensions? = null
   }
 
   private val runtimes = LinkedHashMap<String, Runtime>()
@@ -353,7 +357,59 @@ class SessionManager(
   }
 
   fun resize(sessionId: String, size: TerminalDimensions) {
-    runtimes[sessionId]?.sshSession?.resize(size)
+    val runtime = runtimes[sessionId] ?: return
+    runtime.ptySize = size
+    runtime.sshSession.resize(size)
+  }
+
+  /** Facts only the live runtime knows, for the session details sheet. */
+  fun runtimeInfo(sessionId: String): SessionRuntimeInfo? {
+    val runtime = runtimes[sessionId] ?: return null
+    return SessionRuntimeInfo(
+      connectedSinceMillis = runtime.connectedSinceMillis,
+      ptySize = runtime.ptySize,
+      hostKeyFingerprint = runtime.state.value.hostKey?.sha256Fingerprint,
+      resuming = runtime.resumeKnown,
+    )
+  }
+
+  /**
+   * Save a copy of a session: same host, credential, CLI, directory, flags
+   * and environment, but its own conversation. An explicit resume id is not
+   * copied, and a Claude copy gets a fresh pinned conversation id, so the two
+   * never write to one transcript. The copy is saved disconnected; opening it
+   * connects with the usual credential checks. Returns the new session's id.
+   */
+  fun duplicate(sessionId: String): String? {
+    val source = runtimes[sessionId]?.session ?: return null
+    val now = clock()
+    val copy = source.copy(
+      id = UUID.randomUUID().toString(),
+      label = duplicateLabel(source.label, runtimes.values.map { it.session.label }),
+      createdAtMillis = now,
+      updatedAtMillis = now,
+      notificationsMuted = false,
+      resumeToolSessionId = null,
+      toolSessionId = UUID.randomUUID().toString().takeIf {
+        source.cliTool == CliToolId.CLAUDE && !NativeResume.mayHaveSessionSelector(source.cliTool, source.flags)
+      },
+    )
+    store.upsertSession(copy)
+    addRuntime(copy)
+    recompute()
+    return copy.id
+  }
+
+  /** Disconnect every live session on [host]. The sessions stay saved. */
+  fun disconnectHost(host: String) {
+    runtimes.values.filter { it.session.host == host }.forEach { disconnect(it.session.id) }
+  }
+
+  /** Remove the sessions on [host] that are not connected or connecting. Returns how many. */
+  fun removeEnded(host: String): Int {
+    val ended = _sessions.value.filter { it.session.host == host && !it.status.isLive }.map { it.session.id }
+    ended.forEach(::removeSession)
+    return ended.size
   }
 
   // ── internals ──────────────────────────────────────────────────────────
@@ -368,6 +424,11 @@ class SessionManager(
         if (runtime.launchError != null) return@collect
         states[session.id] = state
         runtime.state.value = state
+        if (state.phase != SshTerminalPhase.Connected) {
+          runtime.connectedSinceMillis = null
+        } else if (runtime.connectedSinceMillis == null) {
+          runtime.connectedSinceMillis = clock()
+        }
         if (state.phase == SshTerminalPhase.Connected && !runtime.launchSent) {
           runtime.launchSent = true
           scope.launch { sendLaunchCommand(runtime) }
@@ -448,6 +509,7 @@ class SessionManager(
       },
       onResize = { size ->
         detector.noteResize(runtime.session.id)
+        runtime.ptySize = size
         runtime.sshSession.resize(size)
       },
       // OSC 52: the remote program asks to copy text (yank in vim/tmux, an

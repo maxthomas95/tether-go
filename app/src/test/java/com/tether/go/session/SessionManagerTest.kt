@@ -270,6 +270,103 @@ class SessionManagerTest {
   private fun appearance() = TerminalAppearance(Color.White, Color.Black, IntArray(16))
   private val size = TerminalDimensions(rows = 24, columns = 80)
 
+  @Test
+  fun duplicatingASessionCopiesItsSetupButNotItsConversation() = runTest {
+    val source = sampleSession("first").copy(
+      label = "api",
+      workingDir = "/srv/api",
+      flags = listOf("--verbose"),
+      env = mapOf("MODE" to "fast"),
+      privateKeyId = "key-1",
+      notificationsMuted = true,
+      resumeToolSessionId = "explicit-id",
+      toolSessionId = "managed-id",
+    )
+    val store = RecordingSessionStore(listOf(source))
+    val manager = SessionManager(
+      backgroundScope,
+      PreferenceBackedSshHostStore(MapStore()),
+      authResolver(),
+      store,
+      clock = { 900L },
+    )
+
+    val copyId = manager.duplicate(source.id)!!
+    val copy = manager.sessionMetadata(copyId)!!
+
+    assertEquals("api (2)", copy.label)
+    assertEquals(source.host, copy.host)
+    assertEquals(source.workingDir, copy.workingDir)
+    assertEquals(source.flags, copy.flags)
+    assertEquals(source.env, copy.env)
+    assertEquals(source.privateKeyId, copy.privateKeyId)
+    assertEquals(900L, copy.createdAtMillis)
+    assertFalse(copy.notificationsMuted)
+    // Its own conversation: no explicit resume, and a new pinned id.
+    assertNull(copy.resumeToolSessionId)
+    assertTrue(copy.toolSessionId != null && copy.toolSessionId != source.toolSessionId)
+    // Saved, listed after the original, and not connected.
+    assertEquals(listOf(source, copy), store.loadSessions())
+    assertEquals(SessionStatus.Disconnected, manager.sessions.value.last().status)
+    assertEquals(source, manager.sessionMetadata(source.id))
+    assertNull(manager.duplicate("missing"))
+  }
+
+  @Test
+  fun aDuplicateWithItsOwnSessionFlagsIsNotPinnedTwice() = runTest {
+    val source = sampleSession("first").copy(flags = listOf("--resume", "by-hand"), toolSessionId = null)
+    val manager = SessionManager(
+      backgroundScope,
+      PreferenceBackedSshHostStore(MapStore()),
+      authResolver(),
+      RecordingSessionStore(listOf(source)),
+    )
+
+    val copy = manager.sessionMetadata(manager.duplicate(source.id)!!)!!
+
+    assertNull(copy.toolSessionId)
+    assertEquals(source.flags, copy.flags)
+  }
+
+  @Test
+  fun removingEndedSessionsOnlyTouchesTheChosenHost() = runTest {
+    val here = sampleSession("here")
+    val alsoHere = sampleSession("also-here")
+    val elsewhere = sampleSession("elsewhere").copy(host = "other.test")
+    val store = RecordingSessionStore(listOf(here, alsoHere, elsewhere))
+    val manager = SessionManager(
+      backgroundScope,
+      PreferenceBackedSshHostStore(MapStore()),
+      authResolver(),
+      store,
+    )
+
+    assertEquals(2, manager.removeEnded("example.test"))
+
+    assertEquals(listOf(elsewhere), store.loadSessions())
+    assertEquals(listOf(elsewhere), manager.sessions.value.map { it.session })
+    assertNull(manager.runtimeInfo(here.id))
+    assertEquals(0, manager.removeEnded("example.test"))
+  }
+
+  @Test
+  fun runtimeInfoReportsTheLastPtySizeAndNoConnectionWhileSaved() = runTest {
+    val session = sampleSession("first")
+    val manager = SessionManager(
+      backgroundScope,
+      PreferenceBackedSshHostStore(MapStore()),
+      authResolver(),
+      RecordingSessionStore(listOf(session)),
+    )
+
+    manager.resize(session.id, TerminalDimensions(rows = 37, columns = 98))
+
+    val info = manager.runtimeInfo(session.id)!!
+    assertEquals(TerminalDimensions(rows = 37, columns = 98), info.ptySize)
+    assertNull(info.connectedSinceMillis)
+    assertNull(info.hostKeyFingerprint)
+  }
+
   private fun sampleSession(id: String) = Session(
     id = id,
     label = "Session $id",
