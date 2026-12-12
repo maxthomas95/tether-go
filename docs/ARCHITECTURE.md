@@ -134,6 +134,12 @@ TetherGoApp (root)
   of the profile whose environment values are replaced, so no code path can
   put a value on screen. Live facts (connected-since, last PTY size, host-key
   fingerprint) come from `SessionManager.runtimeInfo`.
+- **Remote context.** Facts about the host come from exec channels on the
+  live SSH connection, never from the terminal stream. `session/GitStatus.kt`
+  builds the read-only `git status` command and parses its porcelain v2
+  output; `SessionManager.refreshGit` runs it when a session connects and
+  when the status detector reports the agent stopped, rate-limited per
+  session, and clears the result on disconnect.
 - **Notification reply.** The session notification's Reply action starts the
   foreground service with a `RemoteInput` result; `SessionManager.sendLine`
   strips control characters (`replyLine`) and writes the line, then Enter, to

@@ -35,6 +35,8 @@ data class SessionUiModel(
   val hostKeyPrompt: SshHostKeyPrompt?,
   /** When the session last started waiting for the user; null unless it is waiting now. */
   val waitingSinceMillis: Long? = null,
+  /** Git state of the working directory on the host; null when unknown or not a repository. */
+  val git: GitSummary? = null,
 ) {
   /**
    * What the list says under a session: the state the user cares about. The
@@ -49,6 +51,9 @@ data class SessionUiModel(
       SessionStatus.Connecting, SessionStatus.Disconnected, SessionStatus.Error -> statusMessage
     }
 }
+
+/** The shortest gap between two automatic git reads for one session. */
+private const val GIT_REFRESH_MIN_INTERVAL_MS = 10_000L
 
 /** Gap between a reply's text and its Enter, so a TUI does not read them as one paste. */
 private const val REPLY_ENTER_DELAY_MS = 150L
@@ -129,6 +134,10 @@ class SessionManager(
     var connectedSinceMillis: Long? = null
     /** The grid last sent to the remote PTY. */
     var ptySize: TerminalDimensions? = null
+    /** Git state from the last read; cleared when the connection ends. */
+    var git: GitSummary? = null
+    var gitJob: Job? = null
+    var gitReadAtMillis: Long? = null
   }
 
   private val runtimes = LinkedHashMap<String, Runtime>()
@@ -164,6 +173,8 @@ class SessionManager(
       } else {
         waitingSince.remove(sessionId)
       }
+      // The agent just stopped: the moment its edits and commits are visible.
+      if (detected == DetectedState.Waiting || detected == DetectedState.Idle) refreshGit(sessionId)
       recompute()
     }
     detector.setOnBell { sessionId -> maybeNotify(sessionId, isBell = true) }
@@ -333,6 +344,7 @@ class SessionManager(
   fun removeSession(sessionId: String) {
     val runtime = runtimes.remove(sessionId) ?: return
     runtime.collectJob?.cancel()
+    runtime.gitJob?.cancel()
     runtime.sshSession.disconnect(message = "Session removed")
     detector.unregister(sessionId)
     notifier?.cancel(sessionId)
@@ -360,6 +372,30 @@ class SessionManager(
     val runtime = runtimes[sessionId] ?: return
     runtime.ptySize = size
     runtime.sshSession.resize(size)
+  }
+
+  /**
+   * Read the session's git branch and change count from the host. This runs
+   * `git status` on a separate, read-only exec channel of the live
+   * connection; the PTY and its byte stream are not involved, and nothing is
+   * installed or written on the host. Skipped when a read is in flight or
+   * one finished within [GIT_REFRESH_MIN_INTERVAL_MS], unless [force].
+   */
+  fun refreshGit(sessionId: String, force: Boolean = false) {
+    val runtime = runtimes[sessionId] ?: return
+    if (runtime.state.value.phase != SshTerminalPhase.Connected) return
+    if (runtime.gitJob?.isActive == true) return
+    val last = runtime.gitReadAtMillis
+    if (!force && last != null && clock() - last < GIT_REFRESH_MIN_INTERVAL_MS) return
+    runtime.gitJob = scope.launch {
+      val result = runtime.sshSession.exec(gitStatusCommand(runtime.session.workingDir)) ?: return@launch
+      runtime.gitReadAtMillis = clock()
+      val summary = parseGitStatus(result.stdout, truncated = result.truncated)
+      if (summary != runtime.git) {
+        runtime.git = summary
+        recompute()
+      }
+    }
   }
 
   /** Facts only the live runtime knows, for the session details sheet. */
@@ -426,6 +462,10 @@ class SessionManager(
         runtime.state.value = state
         if (state.phase != SshTerminalPhase.Connected) {
           runtime.connectedSinceMillis = null
+          // Do not show a branch nobody can vouch for any more.
+          runtime.gitJob?.cancel()
+          runtime.git = null
+          runtime.gitReadAtMillis = null
         } else if (runtime.connectedSinceMillis == null) {
           runtime.connectedSinceMillis = clock()
         }
@@ -550,6 +590,7 @@ class SessionManager(
     if (command.isNotBlank()) {
       runtime.sshSession.sendInput((command + "\n").toByteArray(Charsets.UTF_8))
     }
+    refreshGit(session.id, force = true)
   }
 
   private fun resolveStoredAuth(session: Session): SshAuthMaterial? =
@@ -575,6 +616,7 @@ class SessionManager(
         statusMessage = state.message,
         hostKeyPrompt = state.hostKeyPrompt,
         waitingSinceMillis = waitingSince[runtime.session.id].takeIf { status == SessionStatus.Waiting },
+        git = runtime.git,
       )
     }
   }

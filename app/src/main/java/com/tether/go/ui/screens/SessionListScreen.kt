@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -556,6 +558,16 @@ private fun SessionCard(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      model.git?.let { git ->
+        Text(
+          text = git.label,
+          color = if (git.isDirty) theme.statusWaiting else theme.textSecondary,
+          style = MonoLabel.copy(fontSize = 11.sp),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.semantics { contentDescription = "Git: ${git.label}" },
+        )
+      }
       if (session.resumeToolSessionId != null) {
         Text("Resume by ID configured", color = theme.textMuted, style = MaterialTheme.typography.bodySmall)
       }
