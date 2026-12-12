@@ -2,3 +2,7 @@
 
 gradlew text eol=lf
 *.bat text eol=crlf
+# Scripts copied into a Linux container or sourced by a POSIX shell must keep LF
+# endings on Windows checkouts.
+tools/emulator-rig/rig.sh text eol=lf
+tools/emulator-rig/ssh-test-host/** text eol=lf

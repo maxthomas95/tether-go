@@ -144,6 +144,7 @@ fun TetherGoApp(
   var fontSize by remember { mutableIntStateOf(settings.fontSize()) }
   var notificationsEnabled by remember { mutableStateOf(service.notificationsEnabled()) }
   var sidebarCollapsed by remember { mutableStateOf(settings.sidebarCollapsed()) }
+  var terminalClipboard by remember { mutableStateOf(service.terminalClipboardEnabled()) }
   val theme = TetherThemes.byName(themeName)
 
   // Under forced edge-to-edge (targetSdk 35+) the system bars are transparent and
@@ -375,6 +376,8 @@ fun TetherGoApp(
             onFontSizeChange = { fontSize = it; settings.setFontSize(it) },
             notificationsEnabled = notificationsEnabled,
             onNotificationsChange = { notificationsEnabled = it; service.setNotificationsEnabled(it) },
+            terminalClipboard = terminalClipboard,
+            onTerminalClipboardChange = { terminalClipboard = it; service.setTerminalClipboardEnabled(it) },
             ensureForeground = ::ensureForeground,
           )
         }
@@ -527,6 +530,8 @@ private fun ScreenContent(
   onFontSizeChange: (Int) -> Unit,
   notificationsEnabled: Boolean,
   onNotificationsChange: (Boolean) -> Unit,
+  terminalClipboard: Boolean,
+  onTerminalClipboardChange: (Boolean) -> Unit,
   ensureForeground: () -> Unit,
 ) {
   val manager = service.sessionManager
@@ -641,6 +646,8 @@ private fun ScreenContent(
       onFontSizeChange = onFontSizeChange,
       notificationsEnabled = notificationsEnabled,
       onNotificationsChange = onNotificationsChange,
+      terminalClipboard = terminalClipboard,
+      onTerminalClipboardChange = onTerminalClipboardChange,
       appVersion = APP_VERSION,
       onBack = nav.back,
     )

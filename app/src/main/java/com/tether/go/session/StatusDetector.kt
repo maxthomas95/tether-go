@@ -155,6 +155,9 @@ class StatusDetector(
    */
   fun noteUserInput(sessionId: String, data: ByteArray) {
     if (isTerminalReply(data)) return
+    // What the remote prints next answers the user, even right after a resize
+    // (opening the keyboard resizes the PTY just before typing starts).
+    lastResizeAt.remove(sessionId)
     if (!unanswered.remove(sessionId)) return
     // The remote usually echoes, which restarts the silence timer. If it does
     // not, the wait still has to end.

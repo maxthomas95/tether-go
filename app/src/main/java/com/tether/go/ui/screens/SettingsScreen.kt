@@ -78,6 +78,8 @@ fun SettingsScreen(
   onFontSizeChange: (Int) -> Unit,
   notificationsEnabled: Boolean,
   onNotificationsChange: (Boolean) -> Unit,
+  terminalClipboard: Boolean,
+  onTerminalClipboardChange: (Boolean) -> Unit,
   appVersion: String,
   onBack: () -> Unit,
 ) {
@@ -150,34 +152,20 @@ fun SettingsScreen(
           shape = RoundedCornerShape(8.dp),
         ) { Text("+") }
       }
+      SettingsSwitchRow(
+        title = "Let programs copy to the clipboard",
+        detail = "A remote program can place text on this phone's clipboard (yank in vim or tmux, an agent's copy action). It can never read the clipboard.",
+        checked = terminalClipboard,
+        onCheckedChange = onTerminalClipboardChange,
+      )
 
       SectionHeader("Notifications")
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(theme.bgSidebar, RoundedCornerShape(10.dp))
-          .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("Session notifications", color = theme.textPrimary, style = MaterialTheme.typography.bodyMedium)
-          Text(
-            "Allow waiting-for-input and terminal bell alerts",
-            color = theme.textMuted,
-            style = MaterialTheme.typography.labelSmall,
-          )
-        }
-        Switch(
-          checked = notificationsEnabled,
-          onCheckedChange = onNotificationsChange,
-          colors = SwitchDefaults.colors(
-            checkedThumbColor = theme.btnPrimaryText,
-            checkedTrackColor = theme.accent,
-            uncheckedTrackColor = theme.bgActive,
-            uncheckedBorderColor = theme.border,
-          ),
-        )
-      }
+      SettingsSwitchRow(
+        title = "Session notifications",
+        detail = "Allow waiting-for-input and terminal bell alerts. Reply from the notification to type a line into the session.",
+        checked = notificationsEnabled,
+        onCheckedChange = onNotificationsChange,
+      )
       NotificationAccessCard(notificationsEnabled)
 
       LaunchDefaultsEditor(launchDefaultsStore)
@@ -342,4 +330,36 @@ private fun Swatch(color: androidx.compose.ui.graphics.Color) {
       .clip(CircleShape)
       .background(color, CircleShape),
   )
+}
+
+@Composable
+private fun SettingsSwitchRow(
+  title: String,
+  detail: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  val theme = LocalTetherTheme.current
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .background(theme.bgSidebar, RoundedCornerShape(10.dp))
+      .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
+      Text(title, color = theme.textPrimary, style = MaterialTheme.typography.bodyMedium)
+      Text(detail, color = theme.textMuted, style = MaterialTheme.typography.labelSmall)
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      colors = SwitchDefaults.colors(
+        checkedThumbColor = theme.btnPrimaryText,
+        checkedTrackColor = theme.accent,
+        uncheckedTrackColor = theme.bgActive,
+        uncheckedBorderColor = theme.border,
+      ),
+    )
+  }
 }

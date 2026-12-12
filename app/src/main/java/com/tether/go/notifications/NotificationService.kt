@@ -8,8 +8,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import com.tether.go.MainActivity
 import com.tether.go.R
+import com.tether.go.SessionService
 
 /**
  * Posts local, phone-owned notifications via the system NotificationManager.
@@ -61,11 +63,40 @@ class NotificationService(private val context: Context) {
       .setAutoCancel(true)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .addAction(replyAction(sessionId))
       .build()
     runCatching {
       NotificationManagerCompat.from(context).notify(notificationIdFor(sessionId), notification)
     }
   }
+
+  /**
+   * "Reply" types a line into the session's PTY without opening the app. It
+   * needs the device unlocked: text typed into a remote shell must come from
+   * the phone's owner. There is deliberately no one-tap "approve": the app
+   * does not read terminal output, so it cannot show what would be approved.
+   */
+  private fun replyAction(sessionId: String): NotificationCompat.Action {
+    val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT).setLabel("Type a reply").build()
+    val intent = PendingIntent.getService(
+      context,
+      notificationIdFor(sessionId),
+      SessionService.replyIntent(context, sessionId),
+      // Mutable so the system can attach the typed text; the intent is explicit.
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+    )
+    return NotificationCompat.Action.Builder(R.drawable.ic_stat_tether, "Reply", intent)
+      .addRemoteInput(remoteInput)
+      .setAllowGeneratedReplies(false)
+      .setAuthenticationRequired(true)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build()
+  }
+
+  /** The text typed into a notification's Reply field, if [intent] carries one. */
+  fun replyText(intent: Intent): CharSequence? =
+    RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY_TEXT)
 
   fun cancelSession(sessionId: String) {
     NotificationManagerCompat.from(context).cancel(notificationIdFor(sessionId))
@@ -91,5 +122,6 @@ class NotificationService(private val context: Context) {
     const val CHANNEL_STATUS = "tether_go_sessions"
     const val FOREGROUND_NOTIFICATION_ID = 1
     const val EXTRA_SESSION_ID = "com.tether.go.SESSION_ID"
+    private const val KEY_REPLY_TEXT = "com.tether.go.REPLY_TEXT"
   }
 }

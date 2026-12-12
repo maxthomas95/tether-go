@@ -43,6 +43,7 @@ import com.tether.go.session.SessionUiModel
 import com.tether.go.ui.components.StatusDot
 import com.tether.go.ui.components.switcherOrder
 import com.tether.go.ui.fold.SplitView
+import com.tether.go.ui.terminal.StickyModifiers
 import com.tether.go.ui.theme.LocalTetherTheme
 
 /** What the split view lets the user do; the app shell owns the state. */
@@ -78,6 +79,7 @@ fun TerminalWorkspace(
 ) {
   val theme = LocalTetherTheme.current
   var showIme by remember { mutableStateOf(false) }
+  val modifiers = remember { StickyModifiers() }
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -100,6 +102,7 @@ fun TerminalWorkspace(
         sessionId = focusedId,
         manager = manager,
         fontSize = fontSize,
+        modifiers = modifiers,
         active = true,
         showIme = showIme,
         onShowImeChange = { showIme = it },
@@ -120,6 +123,7 @@ fun TerminalWorkspace(
             manager = manager,
             fontSize = fontSize,
             switching = switching,
+            modifiers = modifiers,
             splitActions = splitActions,
             otherSessionId = if (sessionId == first) second else first,
             showIme = showIme,
@@ -145,6 +149,7 @@ fun TerminalWorkspace(
     TerminalControls(
       sessionId = focusedId,
       manager = manager,
+      modifiers = modifiers,
       showIme = showIme,
       onToggleIme = { showIme = !showIme },
       onEnsureForeground = onEnsureForeground,
@@ -161,6 +166,7 @@ private fun SplitPane(
   manager: SessionManager,
   fontSize: Int,
   switching: SessionSwitching,
+  modifiers: StickyModifiers,
   splitActions: SplitActions,
   otherSessionId: String,
   showIme: Boolean,
@@ -194,6 +200,7 @@ private fun SplitPane(
       sessionId = sessionId,
       manager = manager,
       fontSize = fontSize,
+      modifiers = modifiers,
       active = focused,
       showIme = showIme,
       onShowImeChange = onShowImeChange,
@@ -222,6 +229,7 @@ fun TabletopTerminal(
 ) {
   val theme = LocalTetherTheme.current
   var showIme by remember { mutableStateOf(false) }
+  val modifiers = remember { StickyModifiers() }
   Column(modifier = Modifier.fillMaxSize().background(theme.terminalBg)) {
     Column(modifier = Modifier.fillMaxWidth().height(upperHeight)) {
       TerminalHeader(sessionId = sessionId, manager = manager, switching = switching, onBack = onBack)
@@ -229,6 +237,7 @@ fun TabletopTerminal(
         sessionId = sessionId,
         manager = manager,
         fontSize = fontSize,
+        modifiers = modifiers,
         active = true,
         showIme = showIme,
         onShowImeChange = { showIme = it },
@@ -251,6 +260,7 @@ fun TabletopTerminal(
       TerminalControls(
         sessionId = sessionId,
         manager = manager,
+        modifiers = modifiers,
         showIme = showIme,
         onToggleIme = { showIme = !showIme },
         onEnsureForeground = onEnsureForeground,

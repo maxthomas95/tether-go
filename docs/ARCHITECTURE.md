@@ -117,6 +117,22 @@ TetherGoApp (root)
   input (typing answers a wait the CLI announced with OSC 9, which otherwise
   does not fade to idle) and PTY resize (a repaint right after a resize is not
   activity for a session at rest).
+- **Terminal input helpers.** `ui/terminal/` holds the quick bar and tabletop
+  deck (`QuickBar.kt`), the key table and how each key is sent
+  (`QuickKeys.kt`), and `StickyModifiers`, which is also `termlib`'s
+  `ModifierManager` so a pending Ctrl, Alt or Shift applies to soft-keyboard
+  input too. Every key goes through the emulator's key encoder, never as a
+  hand-built escape sequence, so application cursor mode and bracketed paste
+  are honored.
+- **What the remote may ask the phone to do** is limited to three emulator
+  callbacks, each with a policy in pure, tested code: open a hyperlink (OSC 8,
+  `http`/`https` only, `TerminalLinks.kt`), copy to the clipboard (OSC 52,
+  write-only, size-capped, user switch, `TerminalSideChannels.kt`) and ring
+  the bell. Nothing reads or rewrites the output stream for these.
+- **Notification reply.** The session notification's Reply action starts the
+  foreground service with a `RemoteInput` result; `SessionManager.sendLine`
+  strips control characters (`replyLine`) and writes the line, then Enter, to
+  that session's PTY stdin. The action requires an unlocked device.
 - **SessionManager** holds one runtime per session: an `SshTerminalSession`
   transport plus a persistent `termlib` `TerminalEmulator`. It exposes an
   observable `StateFlow<List<SessionUiModel>>` (metadata + derived status) for

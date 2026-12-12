@@ -189,6 +189,23 @@ class StatusDetectorTest {
   }
 
   @Test
+  fun outputAfterTypingIsActivityEvenRightAfterAResize() = runTest {
+    val detector = StatusDetector(this, now = { testScheduler.currentTime })
+    detector.register("s")
+    detector.feedData("s", "output")
+    advanceTimeBy(40_000)
+
+    // Opening the keyboard resizes the PTY; the user then types a command.
+    detector.noteResize("s")
+    advanceTimeBy(300)
+    detector.noteUserInput("s", "ls\r".toByteArray())
+    detector.feedData("s", "the command's output")
+    advanceTimeBy(600)
+    runCurrent()
+    assertEquals(DetectedState.Running, detector.stateOf("s"))
+  }
+
+  @Test
   fun anAnnouncementRightAfterAResizeStillCounts() = runTest {
     val detector = StatusDetector(this, now = { testScheduler.currentTime })
     detector.register("s")

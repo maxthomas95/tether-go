@@ -3,12 +3,9 @@ package com.tether.go.ui.screens
 import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,15 +54,15 @@ import com.tether.go.ssh.SshTerminalState
 import com.tether.go.ui.components.HostKeyPromptDialog
 import com.tether.go.ui.components.StatusDot
 import com.tether.go.ui.components.TetherTextField
-import com.tether.go.ui.components.VoiceInputButton
 import com.tether.go.ui.security.rememberCredentialAction
+import com.tether.go.ui.terminal.QuickKeyDeck
+import com.tether.go.ui.terminal.StickyModifiers
+import com.tether.go.ui.terminal.TerminalQuickBar
+import com.tether.go.ui.terminal.clipboardText
+import com.tether.go.ui.terminal.openTerminalLink
 import com.tether.go.ui.theme.LocalTetherTheme
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.TerminalDimensions
-import org.connectbot.terminal.TerminalEmulator
-import org.connectbot.terminal.VTermKey
-
-private const val VTERM_MOD_CTRL = 4
 
 /** The PTY size used only until the terminal view has reported its own grid. */
 private val DEFAULT_SIZE = TerminalDimensions(rows = 32, columns = 96)
@@ -110,6 +106,7 @@ fun TerminalScreen(
 ) {
   val theme = LocalTetherTheme.current
   var showIme by remember { mutableStateOf(false) }
+  val modifiers = remember { StickyModifiers() }
   Column(
     modifier = Modifier
       .fillMaxSize()
@@ -121,6 +118,7 @@ fun TerminalScreen(
       sessionId = sessionId,
       manager = manager,
       fontSize = fontSize,
+      modifiers = modifiers,
       active = true,
       showIme = showIme,
       onShowImeChange = { showIme = it },
@@ -130,6 +128,7 @@ fun TerminalScreen(
     TerminalControls(
       sessionId = sessionId,
       manager = manager,
+      modifiers = modifiers,
       showIme = showIme,
       onToggleIme = { showIme = !showIme },
       onEnsureForeground = onEnsureForeground,
@@ -274,12 +273,14 @@ private fun WaitingPill(count: Int, onClick: () -> Unit) {
 /**
  * The terminal itself, or a reconnect panel when the session has no emulator
  * yet. [active] is the pane that owns the keyboard; a split view has one.
+ * [modifiers] are the quick bar's sticky Ctrl/Alt/Shift, applied to typed keys.
  */
 @Composable
 fun TerminalBody(
   sessionId: String,
   manager: SessionManager,
   fontSize: Int,
+  modifiers: StickyModifiers,
   active: Boolean,
   showIme: Boolean,
   onShowImeChange: (Boolean) -> Unit,
@@ -348,6 +349,10 @@ fun TerminalBody(
         },
         onImeVisibilityChanged = { if (active) onShowImeChange(it) },
         forcedSize = null,
+        modifierManager = modifiers.takeIf { active },
+        // OSC 8 hyperlinks. Only web links leave the app.
+        onHyperlinkClick = { url -> context.openTerminalLink(url) },
+        onPasteRequest = { context.clipboardText()?.takeIf { it.isNotEmpty() }?.let(terminal::pasteText) },
       )
     } else {
       val reconnect = rememberReconnect(sessionId, manager, onEnsureForeground)
@@ -378,6 +383,7 @@ fun TerminalBody(
 fun TerminalControls(
   sessionId: String,
   manager: SessionManager,
+  modifiers: StickyModifiers,
   showIme: Boolean,
   onToggleIme: () -> Unit,
   modifier: Modifier = Modifier,
@@ -401,9 +407,9 @@ fun TerminalControls(
       )
     }
     if (deck) {
-      QuickKeyDeck(terminal = terminal, showIme = showIme, onToggleIme = onToggleIme)
+      QuickKeyDeck(terminal = terminal, modifiers = modifiers, showIme = showIme, onToggleIme = onToggleIme)
     } else {
-      TerminalQuickBar(terminal = terminal, showIme = showIme, onToggleIme = onToggleIme)
+      TerminalQuickBar(terminal = terminal, modifiers = modifiers, showIme = showIme, onToggleIme = onToggleIme)
     }
   }
 }
@@ -519,110 +525,5 @@ private fun PasswordReconnect(onConnectWithPassword: (String) -> Unit) {
   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     TetherTextField(password, { password = it }, "Password", isPassword = true, modifier = Modifier.sizeIn(maxWidth = 200.dp))
     FilledTonalButton(enabled = password.isNotEmpty(), onClick = { onConnectWithPassword(password) }) { Text("Connect") }
-  }
-}
-
-/** One key the quick bar can send. The label is all the user sees. */
-private class QuickKeySpec(val label: String, val send: (TerminalEmulator) -> Unit)
-
-private val QUICK_KEYS = listOf(
-  QuickKeySpec("Esc") { it.dispatchKey(0, VTermKey.ESCAPE) },
-  QuickKeySpec("Tab") { it.dispatchKey(0, VTermKey.TAB) },
-  QuickKeySpec("Enter") { it.dispatchKey(0, VTermKey.ENTER) },
-  QuickKeySpec("↑") { it.dispatchKey(0, VTermKey.UP) },
-  QuickKeySpec("↓") { it.dispatchKey(0, VTermKey.DOWN) },
-  QuickKeySpec("←") { it.dispatchKey(0, VTermKey.LEFT) },
-  QuickKeySpec("→") { it.dispatchKey(0, VTermKey.RIGHT) },
-  QuickKeySpec("^C") { it.dispatchCharacter(VTERM_MOD_CTRL, 'c'.code) },
-  QuickKeySpec("^D") { it.dispatchCharacter(VTERM_MOD_CTRL, 'd'.code) },
-  QuickKeySpec("/") { it.dispatchCharacter(0, '/'.code) },
-  QuickKeySpec("Y") { it.dispatchCharacter(0, 'y'.code) },
-  QuickKeySpec("N") { it.dispatchCharacter(0, 'n'.code) },
-)
-
-@Composable
-private fun TerminalQuickBar(
-  terminal: TerminalEmulator,
-  showIme: Boolean,
-  onToggleIme: () -> Unit,
-) {
-  val theme = LocalTetherTheme.current
-  Row(
-    modifier = Modifier
-      .fillMaxWidth()
-      .background(theme.bgHeader)
-      .padding(horizontal = 8.dp, vertical = 8.dp)
-      .horizontalScroll(rememberScrollState()),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    QuickKey("⌨", selected = showIme, onClick = onToggleIme)
-    VoiceInputButton(onTranscript = { text -> terminal.typeText(text) })
-    QUICK_KEYS.forEach { key -> QuickKey(key.label) { key.send(terminal) } }
-  }
-}
-
-/** The quick keys as a grid of large targets, for the lower half of a tabletop posture. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun QuickKeyDeck(
-  terminal: TerminalEmulator,
-  showIme: Boolean,
-  onToggleIme: () -> Unit,
-) {
-  val theme = LocalTetherTheme.current
-  FlowRow(
-    modifier = Modifier
-      .fillMaxWidth()
-      .background(theme.bgHeader)
-      .padding(horizontal = 12.dp, vertical = 12.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-    maxItemsInEachRow = DECK_KEYS_PER_ROW,
-  ) {
-    // Equal weights make every row a full-width run of same-sized keys.
-    val cell = Modifier.weight(1f).height(DECK_KEY_HEIGHT)
-    QuickKey("⌨", selected = showIme, large = true, modifier = cell, onClick = onToggleIme)
-    VoiceInputButton(onTranscript = { text -> terminal.typeText(text) }, modifier = cell)
-    QUICK_KEYS.forEach { key -> QuickKey(key.label, large = true, modifier = cell) { key.send(terminal) } }
-  }
-}
-
-/** Two toggles plus the twelve quick keys fill two rows of seven. */
-private const val DECK_KEYS_PER_ROW = 7
-private val DECK_KEY_HEIGHT = 64.dp
-
-@Composable
-private fun QuickKey(
-  label: String,
-  modifier: Modifier = Modifier,
-  selected: Boolean = false,
-  large: Boolean = false,
-  onClick: () -> Unit,
-) {
-  val theme = LocalTetherTheme.current
-  FilledTonalButton(
-    onClick = onClick,
-    modifier = modifier
-      .height(if (large) 52.dp else 40.dp)
-      .sizeIn(minWidth = if (large) 72.dp else 48.dp),
-    shape = RoundedCornerShape(8.dp),
-    colors = ButtonDefaults.filledTonalButtonColors(
-      containerColor = if (selected) theme.accent.copy(alpha = 0.2f) else theme.bgActive,
-      contentColor = if (selected) theme.accent else theme.textPrimary,
-    ),
-    contentPadding = ButtonDefaults.TextButtonContentPadding,
-  ) {
-    Text(label, fontSize = if (large) 18.sp else 14.sp, maxLines = 1, overflow = TextOverflow.Clip)
-  }
-}
-
-/** Type [text] into the PTY one code point at a time (routes to SSH stdin). */
-private fun TerminalEmulator.typeText(text: String) {
-  var index = 0
-  while (index < text.length) {
-    val codePoint = text.codePointAt(index)
-    dispatchCharacter(0, codePoint)
-    index += Character.charCount(codePoint)
   }
 }
