@@ -7,8 +7,14 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 2
     ignore:
-      # termlib 0.2.1 and later need compile SDK 37 (and 0.3.16+ Compose 1.13).
-      # Lift this with the SDK 37 upgrade in ROADMAP.md.
+      # CodeQL, a required check, fails on Kotlin it cannot extract: bundle
+      # 2.27.6 reports "Kotlin version 2.5.0 is too recent. CodeQL currently
+      # supports versions below 2.4.30". Raise this bound when a newer CodeQL
+      # bundle supports more (the CodeQL changelog lists supported Kotlin).
+      - dependency-name: "org.jetbrains.kotlin.plugin.compose"
+        versions: [">=2.4.30"]
+      # A newer termlib changes terminal rendering and needs a regression pass
+      # on a device first (see ROADMAP.md). Lift this when that is done.
       - dependency-name: "org.connectbot:termlib"
         versions: [">=0.2.1"]
     groups:

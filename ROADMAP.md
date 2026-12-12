@@ -246,8 +246,10 @@ Goal: answering an agent takes one or two taps, in any posture.
   never reads terminal output, so the notification cannot show what would be
   approved; a typed reply keeps that decision with the person.
 - [planned] Move `termlib` past 0.2.0 (adopted in Phase 6). 0.2.1 and later
-  need compile SDK 37, and 0.3.16 and later also need Compose 1.13, so this
-  rides on the SDK 37 upgrade and a rendering regression pass.
+  need compile SDK 37, and 0.3.16 and later also need Compose 1.13. Both are
+  in place since the December 2026 toolchain upgrade (compile SDK 37.1,
+  Compose 1.13), so what remains is the upgrade itself and a rendering
+  regression pass. Dependabot ignores newer `termlib` until then.
 
 ## Phase 8 - Session Management
 

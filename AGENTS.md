@@ -47,10 +47,10 @@ is needed.
 
 Current scaffold:
 - Kotlin + Jetpack Compose.
-- Android Gradle Plugin 9.2.0 with Gradle 9.4.1.
+- Android Gradle Plugin 9.5.3 with Gradle 9.9.3.
 - AGP 9 built-in Kotlin support plus the Compose compiler plugin.
-- Compose BOM 2026.05.00.
-- Compile/target SDK 36, min SDK 26.
+- Compose BOM 2026.12.00.
+- Compile SDK 37.1, target SDK 36, min SDK 26.
 - Application ID and namespace `com.tether.go`.
 
 Selected terminal renderer:

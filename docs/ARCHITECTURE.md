@@ -27,10 +27,10 @@ stdin.
 ## Scaffold Stack
 
 - Kotlin + Jetpack Compose.
-- Android Gradle Plugin 9.2.0 with Gradle 9.4.1.
+- Android Gradle Plugin 9.5.3 with Gradle 9.9.3.
 - AGP 9 built-in Kotlin support plus the Compose compiler plugin.
-- Compose BOM 2026.05.00.
-- Compile/target SDK 36, min SDK 26.
+- Compose BOM 2026.12.00.
+- Compile SDK 37.1, target SDK 36, min SDK 26.
 - Application ID and namespace `com.tether.go`.
 - GitHub Actions runs `./gradlew test`, `./gradlew lint`, and
   `./gradlew assembleDebug` on pull requests and pushes to `main`.
@@ -257,7 +257,8 @@ an Android Compose terminal component backed by `libvterm`.
 Why this path is viable:
 
 - `org.connectbot:termlib` is published as an AAR on Maven Central and is aligned
-  with this scaffold's Kotlin 2.3.21 and Compose BOM 2026.05.00 stack.
+  with this scaffold's Kotlin and Compose stack (chosen at Kotlin 2.3.21 and
+  Compose BOM 2026.05.00; now Kotlin 2.4.21 and BOM 2026.12.00).
 - The library exposes a Compose `Terminal` surface plus a service-compatible
   `TerminalEmulator` API with raw byte writes, keyboard byte callbacks, resize
   callbacks, color palette control, scrollback, selection, zoom, and soft

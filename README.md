@@ -310,10 +310,10 @@ answering an agent without hunting through the on-screen keyboard.
 
 The initial scaffold uses Kotlin + Jetpack Compose with:
 
-- Android Gradle Plugin 9.2.0 and Gradle 9.4.1.
+- Android Gradle Plugin 9.5.3 and Gradle 9.9.3.
 - AGP 9 built-in Kotlin support plus the Compose compiler plugin.
-- Jetpack Compose BOM 2026.05.00.
-- Compile/target SDK 36, min SDK 26.
+- Jetpack Compose BOM 2026.12.00.
+- Compile SDK 37.1, target SDK 36, min SDK 26.
 - Application ID and namespace `com.tether.go`.
 
 Use the Gradle wrapper for local development:
