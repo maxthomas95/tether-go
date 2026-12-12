@@ -10,7 +10,7 @@ junit = "4.13.2"
 kotlin = "2.5.0"
 lifecycle = "2.9.4"
 kotlinxCoroutines = "1.11.0"
-# 7.3.1 fixes AGP 9+ Java output paths (SCANGRADLE-410); see app's Kotlin override.
+# 7.3.1 and later fix AGP 9+ Java output paths (SCANGRADLE-410); see app's Kotlin override.
 sonarqube = "7.6.0.18749"
 
 [libraries]

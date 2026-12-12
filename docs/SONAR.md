@@ -17,6 +17,13 @@ are hardcoded. Source roots, Android boot classpath and dependency libraries
 remain scanner-managed; the scanner also adds main binaries to test libraries.
 These bytecode fixes are separate from the token/bootstrap 403.
 
+The scanner is now at `7.6.0.18749`. The explicit binary directories are kept:
+the configuration they produce was checked at 7.6.0 with AGP 9.5.3 using the
+dump command under "Coverage and local commands" (class directories, 55
+libraries including the platform `android.jar`, coverage and lint reports all
+resolved to existing paths). Whether 7.6.0 would work without them was not
+tested, and no real scan has run on it yet because of the token.
+
 ## Jobs and quality gate
 
 - **Android build** runs unit tests, creates debug unit-test coverage, runs
@@ -51,7 +58,7 @@ Actions > Android CI > Run workflow.
 
 ## Coverage and local commands
 
-AGP 9.2's `enableUnitTestCoverage` is enabled only for the debug build type.
+AGP's `enableUnitTestCoverage` is enabled only for the debug build type.
 The native task runs debug JVM unit tests and produces JaCoCo XML plus
 browsable HTML. The full `test` task is retained so adding another unit-test
 variant does not silently remove it from CI.
@@ -82,6 +89,14 @@ instrumentation/device coverage and does not measure native `libvterm` or
 third-party library internals. Unit execution does not prove assertion quality,
 Android permission flows, or end-to-end SSH/terminal behavior. Keep the device
 checks in the release checklist.
+
+To see what the scanner would send without contacting SonarQube Cloud (no
+token needed), compile and test first, then write its computed properties to
+a file:
+
+```bash
+./gradlew sonar -Dsonar.scanner.internal.dumpToFile=build/sonar-dump.properties
+```
 
 To prepare a separate scan checkout after restoring the reports, run:
 

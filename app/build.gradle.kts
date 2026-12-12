@@ -8,7 +8,11 @@ plugins {
 
 android {
   namespace = "com.tether.go"
-  compileSdk = 36
+  // Compose 1.13 needs API 37.1 to compile against. targetSdk stays at 36:
+  // compiling against a newer API does not opt the app in to its runtime behavior.
+  compileSdk {
+    version = release(37) { minorApiLevel = 1 }
+  }
 
   defaultConfig {
     applicationId = "com.tether.go"
