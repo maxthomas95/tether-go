@@ -101,14 +101,9 @@ Current dry-run handoff:
    `docs/SSH_PTY_SPIKE_TESTING.md` and the known-issues section of the release
    notes.
 
-Future GitHub tag handoff, not part of this dry run:
-
-1. Push a `v*` tag only after the v0.1 sideload-candidate checks above are
-   recorded.
-2. The `Release` workflow builds `assembleDebug`, renames the debug APK to
-   `tether-go-<tag>.apk`, and publishes a GitHub pre-release.
-3. Confirm the GitHub pre-release clearly says the APK is debug-signed and
-   sideload-only.
+Tagged pre-releases follow [RELEASE.md](../RELEASE.md): a `v*` tag on `main`
+makes the `Release` workflow test, build, checksum, attest and publish
+`tether-go-<tag>.apk` as a debug-signed GitHub pre-release.
 
 ## Before First Public Release
 
@@ -119,8 +114,10 @@ Future GitHub tag handoff, not part of this dry run:
 - [ ] Private key storage reviewed.
 - [ ] Logs checked for secret redaction.
 - [ ] Release APK built from a clean checkout.
-- [ ] Required branch checks reflect the active CI/SonarCloud jobs; preserve
-  the **Gradle checks** build + applicable Sonar aggregate.
+- [ ] Required checks in the `main-protection` ruleset match the active CI
+  jobs (see [RELEASE.md](../RELEASE.md)). Once the Sonar token works, decide
+  whether the **Gradle checks** build + Sonar aggregate becomes required; do
+  not swap in a build-only aggregate.
 - [ ] On the exact release PR head, inspect the coverage artifact and confirm
   both **SonarQube scan** and the Sonar quality gate pass; scan submission alone
   is not approval. Resolve the existing bootstrap 403 through project/token

@@ -331,7 +331,8 @@ context requires both build and applicable Sonar success; fork/Dependabot PRs
 intentionally skip only the authenticated scan. See [docs/SONAR.md](docs/SONAR.md)
 for reports, coverage scope, and token/bootstrap troubleshooting.
 Release signing is not configured yet, so release APK commands are still out of
-scope.
+scope. Tagged pre-releases are debug-signed APKs built by CI; see
+[RELEASE.md](RELEASE.md).
 
 ## License
 

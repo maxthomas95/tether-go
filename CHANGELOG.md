@@ -6,54 +6,18 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
 
 ## Unreleased
 
-### v0.1.0 dry-run RC
+## [0.1.0-beta.4] - 2026-12-11
 
-Prepared a debug-signed sideload candidate for tester dry-run validation. This
-is not a tagged release, public release, or declaration that v0.1 validation is
-complete.
+The first pre-release since beta.3, and the first one cut with the process in
+`RELEASE.md`. It adds the fold workspace, faster answers from the terminal and
+from notifications, session management, per-session git state and Claude chat
+browsing. It also fixes the remote PTY size mismatch behind the broken
+terminal rendering in the July dry run, and reconnecting to a Claude session.
 
-Artifact for this pass:
-
-- `tether-go-v0.1.0-82d13a0-dry-run-debug.apk`
-- Source note: built locally from the current `fix/ssh-error-visibility`
-  dry-run workspace. Commit `82d13a0` is the branch HEAD, not a release tag.
-- SHA-256:
-  `7839B12C46C8E08FF4BDF64695B985E24867F6DBFFEFF9D729A5F81725087DB4`
-
-Validation recorded for this pass:
-
-- Passed: `.\gradlew.bat test`, `.\gradlew.bat lint`, and
-  `.\gradlew.bat assembleDebug`.
-- Passed on `motorola_razr_fold_2026`: sideload install, app launch, password
-  SSH to a VM, initial host-key TOFU accept/save, VM-backed Codex interactive
-  typing, terminal touch scrolling, and folded/unfolded layout smoke testing.
-- Failed on `motorola_razr_fold_2026`: terminal rendering/scrollback quality in
-  a live Codex session, and push-to-talk voice transcript quality.
-- Untested: private-key auth, changed-key host-key fail-closed behavior,
-  terminal resize against `stty size`, Android notification permission behavior,
-  notification tap routing, foreground-service lifecycle, and swipe-away
-  teardown.
-
-Known issues and tester support notes:
-
-- The APK is debug-signed and intended only for trusted sideload testers.
-  Release signing, Play Store distribution, and public release workflow are not
-  configured for this dry run.
-- Sessions are phone-owned for v0.1. Swipe-away, OS-kill, reconnect, and
-  CLI-native resume behavior must be tested and reported as part of the dry run.
-- Session pings require both the Tether Go session-notification toggle and
-  Android app notification permission to allow posts.
-- Push-to-talk voice input depends on microphone permission and an available
-  Android speech-recognition service.
-- Current dry-run blocker: push-to-talk speech recognition produced fake words
-  and unusable transcript text during physical-device testing.
-- Current dry-run blocker: the terminal showed bad spacing, overprinted old
-  text, and broken scrollback behavior in a live Codex session.
-- Reports should include the artifact filename, SHA-256, device model, Android
-  version, screen mode, auth type, SSH server type, command or CLI under test,
-  and exact reproduction steps.
-- Do not include private keys, passphrases, passwords, tokens, or unredacted
-  host details in reports, screenshots, logs, or issue comments.
+Checked on a foldable emulator against a test SSH host. Not yet checked on a
+physical Razr Fold: fingerprint unlock and Bluetooth keyboards in particular
+are untested in this build. Push-to-talk voice input has not been reworked
+since the July dry run, where its transcripts were poor.
 
 ### Added
 
@@ -125,7 +89,6 @@ Known issues and tester support notes:
   entry points to their chats.
 - New Claude sessions are pinned with `--session-id`, so reconnecting after a
   dropped connection resumes the same conversation when its transcript exists.
-
 - Guided New Session settings: Claude model; OpenCode model and agent; Codex
   model, native remote profile reference, and free-form reasoning effort.
   Active fields validate safe identifiers and reject overlapping manual
@@ -133,7 +96,6 @@ Known issues and tester support notes:
   manual flags/defaults; changing CLI clears guided input. Only resolved quoted
   flags persist in the existing metadata schema. No catalog, account access,
   app-saved launch profiles, or secure launch-value storage is added.
-
 - Explicit **Resume by ID** command helper for Claude, Codex, Copilot, and
   OpenCode, with safe native argument ordering/quoting, inline ID/argument
   validation, and a saved-configuration indicator. **Default / manual** retains
@@ -144,20 +106,134 @@ Known issues and tester support notes:
   app-managed conversation ID as separate fields; records written by earlier
   builds (14, 15, or 16 fields) still load with their prior behavior. Invalid launch intent fails before save/connect,
   and invalid restored configurations surface an error rather than launching.
-
 - Explicit Android 13+ notification permission action in Settings, with an
   Android settings fallback after denial/dismissal and refreshed app/channel
   access status on return. The app alert preference remains independent.
-
 - Nord, Gruvbox Dark, Gruvbox Light, and Harbor appearance themes, completing
   the 11 built-in desktop theme choices.
-
 - Ranked fuzzy session search across labels, SSH endpoints, working directories,
   and CLI tools, plus an All / Waiting filter in phone and expanded layouts.
   No-match results can be cleared without changing the active terminal.
 - Per-session notification mute / unmute actions and a visible muted state.
   Mute preferences persist across app restarts; existing saved sessions default
   to unmuted, and muting clears an existing session alert.
+
+### Changed
+
+- Output that follows your typing counts as activity even when the keyboard
+  opening had just resized the terminal.
+- A session that announced it needs you (an OSC 9 notification, which Claude
+  Code sends for permission prompts and at the end of a turn) now stays
+  "waiting" until you type into it. Before, every wait faded to idle after 30
+  seconds, so a prompt you had not seen yet dropped out of the Waiting filter.
+  Waits inferred only from silence still fade to idle.
+- A fold, rotation, split or keyboard change resizes the remote PTY and the
+  remote program repaints. For a session at rest that repaint is no longer
+  read as activity followed by a new "waiting".
+- Session rows show "Waiting for you" or "Idle" instead of the transport's
+  "xterm-256color shell connected".
+- Leaving the app with the back key and reopening it returns to the session
+  (and split) you had open, for as long as the app process is alive.
+- Updated ConnectBot `termlib` from 0.0.39 to 0.2.0.
+- Built-in theme colors now match corresponding current desktop tokens,
+  including improved muted-text contrast. Stored theme IDs, picker order for
+  existing themes, and the Mocha default are unchanged. Native terminal
+  cursor/selection behavior and custom-theme import remain separate work.
+- Session counts and connection actions consistently treat Connecting, Running,
+  Waiting, and Idle as live; Idle sessions correctly offer Disconnect.
+
+### Fixed
+
+- The remote PTY now matches the terminal you see. The grid size reported by
+  the terminal view was dropped when it arrived before the shell was open
+  (which is the usual order), so the host kept the 96x32 default while the
+  phone drew a narrower grid; full-screen CLIs then wrapped, overprinted and
+  scrolled wrongly. The last reported size is now remembered across connection
+  attempts, used to open the PTY, and re-sent if it changed while connecting,
+  so reconnecting and folding or unfolding keep the two in step.
+- Reconnecting a Claude session resumes its conversation again. The check for
+  an existing transcript runs on a second channel of the live connection, and
+  the SSH library in use could not open one while the shell channel was open:
+  every reconnect waited ten seconds and then started Claude with a
+  `--session-id` that was already taken. The SSH library is updated from 0.3.0
+  to 0.6.12, which multiplexes channels.
+- Saved passwords and private keys work again after the phone has been unlocked
+  for more than five minutes. The Keystore key that protects them needs a
+  recent device authentication, and nothing asked for one: reconnect fell back
+  to a password field (useless for a key-only host), key import and password
+  save failed with "storage could not be updated", and the chat list asked for
+  a password that was already saved. The app now shows the system fingerprint
+  or screen-lock prompt when a stored credential is locked and then carries on
+  with what you asked for. A phone with no screen lock is told to set one.
+- Codex explicit resume recognizes profile/config option values (including
+  short attached forms) rather than mistaking values named `resume` or `fork`
+  for competing subcommands. Real selectors still fail closed.
+- Argument errors use a general guided-launch hint; unrelated launch errors no
+  longer mark the resume-ID field as invalid.
+- Launch environment assignments now use `env` before quoted `NAME=value`
+  arguments instead of attempting to execute the assignment as a command.
+  Empty-environment launches are unchanged; real local POSIX-shell tests cover
+  environment values, working directories, and native argument boundaries.
+- Invalid launch previews display validation errors and disable Start rather
+  than throwing during form rendering. Guided commands are prevalidated before
+  SSH connection, not rebuilt unsafely in the connected-state coroutine.
+
+## 0.1.0 dry-run candidate - 2026-07-03 (not tagged)
+
+Prepared a debug-signed sideload candidate for tester dry-run validation. This
+is not a tagged release, public release, or declaration that v0.1 validation is
+complete.
+
+Artifact for this pass:
+
+- `tether-go-v0.1.0-82d13a0-dry-run-debug.apk`
+- Source note: built locally from the current `fix/ssh-error-visibility`
+  dry-run workspace. Commit `82d13a0` is the branch HEAD, not a release tag.
+- SHA-256:
+  `7839B12C46C8E08FF4BDF64695B985E24867F6DBFFEFF9D729A5F81725087DB4`
+
+Validation recorded for this pass:
+
+- Passed: `.\gradlew.bat test`, `.\gradlew.bat lint`, and
+  `.\gradlew.bat assembleDebug`.
+- Passed on `motorola_razr_fold_2026`: sideload install, app launch, password
+  SSH to a VM, initial host-key TOFU accept/save, VM-backed Codex interactive
+  typing, terminal touch scrolling, and folded/unfolded layout smoke testing.
+- Failed on `motorola_razr_fold_2026`: terminal rendering/scrollback quality in
+  a live Codex session, and push-to-talk voice transcript quality.
+- Untested: private-key auth, changed-key host-key fail-closed behavior,
+  terminal resize against `stty size`, Android notification permission behavior,
+  notification tap routing, foreground-service lifecycle, and swipe-away
+  teardown.
+
+Known issues and tester support notes:
+
+- The APK is debug-signed and intended only for trusted sideload testers.
+  Release signing, Play Store distribution, and public release workflow are not
+  configured for this dry run.
+- Sessions are phone-owned for v0.1. Swipe-away, OS-kill, reconnect, and
+  CLI-native resume behavior must be tested and reported as part of the dry run.
+- Session pings require both the Tether Go session-notification toggle and
+  Android app notification permission to allow posts.
+- Push-to-talk voice input depends on microphone permission and an available
+  Android speech-recognition service.
+- Current dry-run blocker: push-to-talk speech recognition produced fake words
+  and unusable transcript text during physical-device testing.
+- Current dry-run blocker: the terminal showed bad spacing, overprinted old
+  text, and broken scrollback behavior in a live Codex session.
+- Reports should include the artifact filename, SHA-256, device model, Android
+  version, screen mode, auth type, SSH server type, command or CLI under test,
+  and exact reproduction steps.
+- Do not include private keys, passphrases, passwords, tokens, or unredacted
+  host details in reports, screenshots, logs, or issue comments.
+
+## [0.1.0-beta.3] - 2026-06-07
+
+Betas 1 to 3 (2026-05-29 to 2026-06-07) were tagged without changelog
+sections of their own. This section covers all three.
+
+### Added
+
 - Tether product UI shell with the house visual identity. The session list is
   now the home screen, grouped by host, with CLI-tool chips, status dots, and
   per-session rename / disconnect / reconnect / remove actions.
@@ -184,70 +260,8 @@ Known issues and tester support notes:
 
 ### Changed
 
-- Output that follows your typing counts as activity even when the keyboard
-  opening had just resized the terminal.
-- A session that announced it needs you (an OSC 9 notification, which Claude
-  Code sends for permission prompts and at the end of a turn) now stays
-  "waiting" until you type into it. Before, every wait faded to idle after 30
-  seconds, so a prompt you had not seen yet dropped out of the Waiting filter.
-  Waits inferred only from silence still fade to idle.
-- A fold, rotation, split or keyboard change resizes the remote PTY and the
-  remote program repaints. For a session at rest that repaint is no longer
-  read as activity followed by a new "waiting".
-- Session rows show "Waiting for you" or "Idle" instead of the transport's
-  "xterm-256color shell connected".
-- Leaving the app with the back key and reopening it returns to the session
-  (and split) you had open, for as long as the app process is alive.
-- Updated ConnectBot `termlib` from 0.0.39 to 0.2.0.
-- Built-in theme colors now match corresponding current desktop tokens,
-  including improved muted-text contrast. Stored theme IDs, picker order for
-  existing themes, and the Mocha default are unchanged. Native terminal
-  cursor/selection behavior and custom-theme import remain separate work.
-
-- Session counts and connection actions consistently treat Connecting, Running,
-  Waiting, and Idle as live; Idle sessions correctly offer Disconnect.
 - `MainActivity` hosts the product navigation (`TetherGoApp`) instead of the
   terminal renderer spike screen.
-
-### Fixed
-
-- The remote PTY now matches the terminal you see. The grid size reported by
-  the terminal view was dropped when it arrived before the shell was open
-  (which is the usual order), so the host kept the 96x32 default while the
-  phone drew a narrower grid; full-screen CLIs then wrapped, overprinted and
-  scrolled wrongly. The last reported size is now remembered across connection
-  attempts, used to open the PTY, and re-sent if it changed while connecting,
-  so reconnecting and folding or unfolding keep the two in step.
-
-- Reconnecting a Claude session resumes its conversation again. The check for
-  an existing transcript runs on a second channel of the live connection, and
-  the SSH library in use could not open one while the shell channel was open:
-  every reconnect waited ten seconds and then started Claude with a
-  `--session-id` that was already taken. The SSH library is updated from 0.3.0
-  to 0.6.12, which multiplexes channels.
-
-- Saved passwords and private keys work again after the phone has been unlocked
-  for more than five minutes. The Keystore key that protects them needs a
-  recent device authentication, and nothing asked for one: reconnect fell back
-  to a password field (useless for a key-only host), key import and password
-  save failed with "storage could not be updated", and the chat list asked for
-  a password that was already saved. The app now shows the system fingerprint
-  or screen-lock prompt when a stored credential is locked and then carries on
-  with what you asked for. A phone with no screen lock is told to set one.
-
-- Codex explicit resume recognizes profile/config option values (including
-  short attached forms) rather than mistaking values named `resume` or `fork`
-  for competing subcommands. Real selectors still fail closed.
-- Argument errors use a general guided-launch hint; unrelated launch errors no
-  longer mark the resume-ID field as invalid.
-
-- Launch environment assignments now use `env` before quoted `NAME=value`
-  arguments instead of attempting to execute the assignment as a command.
-  Empty-environment launches are unchanged; real local POSIX-shell tests cover
-  environment values, working directories, and native argument boundaries.
-- Invalid launch previews display validation errors and disable Start rather
-  than throwing during form rendering. Guided commands are prevalidated before
-  SSH connection, not rebuilt unsafely in the connected-state coroutine.
 
 ### Removed
 
