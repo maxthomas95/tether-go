@@ -1,0 +1,30 @@
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Read GitHub's dependency diff without checking out or executing PR code.
+      # Fork/Dependabot tokens remain read-only and do not post PR comments.
+      # GitHub reads workflow files directly; Gradle dependencies are known to
+      # it through the snapshot the "Dependency graph" workflow submits from
+      # main, so a Gradle change is reviewed against that snapshot.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v4
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' && 'on-failure' || 'never' }}

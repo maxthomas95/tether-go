@@ -81,6 +81,9 @@ Use the Gradle wrapper. These commands exist now:
 Do not document `./gradlew assembleRelease` as a release command until signing is
 configured.
 
+Follow `RELEASE.md` to cut a release. It also lists the checks the `main`
+ruleset requires; keep that table in step with `.github/workflows/`.
+
 ## Coding Style and Naming Conventions
 
 When app code exists:

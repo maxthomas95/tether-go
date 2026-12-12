@@ -1,0 +1,49 @@
+version: 2
+
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    ignore:
+      # termlib 0.2.1 and later need compile SDK 37 (and 0.3.16+ Compose 1.13).
+      # Lift this with the SDK 37 upgrade in ROADMAP.md.
+      - dependency-name: "org.connectbot:termlib"
+        versions: [">=0.2.1"]
+    groups:
+      gradle-version-nonmajors:
+        applies-to: "version-updates"
+        update-types:
+          - "patch"
+          - "minor"
+      gradle-security-nonmajors:
+        applies-to: "security-updates"
+        update-types:
+          - "patch"
+          - "minor"
+      gradle-security-majors:
+        applies-to: "security-updates"
+        update-types:
+          - "major"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    groups:
+      github-actions-version-nonmajors:
+        applies-to: "version-updates"
+        update-types:
+          - "patch"
+          - "minor"
+      github-actions-security-nonmajors:
+        applies-to: "security-updates"
+        update-types:
+          - "patch"
+          - "minor"
+      github-actions-security-majors:
+        applies-to: "security-updates"
+        update-types:
+          - "major"

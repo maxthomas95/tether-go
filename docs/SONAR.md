@@ -32,8 +32,13 @@ These bytecode fixes are separate from the token/bootstrap 403.
 
 The scanner still uses `-Dsonar.qualitygate.wait=true`: successful submission
 is not a passing quality gate. The scan job must also receive a passing gate
-from SonarQube Cloud. The aggregate does not soften a failed gate. CI does not
-change account settings, required checks, or the existing quality-gate policy.
+from SonarQube Cloud. The aggregate does not soften a failed gate.
+
+As on desktop Tether, the Sonar gate is reported on every pull request but is
+not one of the ruleset's required checks (`Android build` and `CodeQL` are;
+see `RELEASE.md`). Review the gate itself before merging anything risky and
+before every release. To make it blocking, add `Gradle checks` to the
+ruleset's required checks; do not add a build-only aggregate in its place.
 
 Fork and Dependabot pull requests run build/tests/coverage but intentionally
 skip the authenticated scan because repository secrets are unavailable. Only

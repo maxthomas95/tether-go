@@ -1,29 +1,62 @@
 name: Release
 
-# Pushing a version tag (e.g. v0.1.0-beta.2) builds the debug APK and publishes
-# it as a GitHub pre-release. Release signing is not configured yet, so every
-# tag produces a debug-signed pre-release intended for sideloading/testing.
+# Pushing a release tag builds that exact commit, runs the checks, attests the
+# APK and publishes it as a GitHub pre-release. See RELEASE.md.
+#
+# Release signing is not configured, so every tag produces a debug-signed APK
+# for sideloading and every release is marked pre-release.
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and publish APK
+  build:
+    name: Verified APK build
+    # Dispatch against the release tag, not main: the provenance source commit
+    # must be the exact commit used to build the APK.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate the release source before running project code
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc|hotfix)\.[0-9]+)?$ ]]; then
+            echo "::error::Expected a Tether Go release tag such as v0.1.0-beta.4 or v0.2.0."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release source must have reached main through review."
+            exit 1
+          fi
+          version_name="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
+          tag_version="${RELEASE_TAG#v}"
+          if [ "${tag_version%%-*}" != "$version_name" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match versionName $version_name."
+            exit 1
+          fi
 
       - name: Set up JDK
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         with:
           distribution: temurin
           java-version: "21"
@@ -38,16 +71,105 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
 
+      - name: Run unit tests and Android lint
+        run: ./gradlew test lint --no-daemon
+
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Stage APK with version name
-        run: cp app/build/outputs/apk/debug/app-debug.apk "tether-go-${{ github.ref_name }}.apk"
+      - name: Prepare release assets and checksums
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p out/release
+          cp app/build/outputs/apk/debug/app-debug.apk "out/release/tether-go-$RELEASE_TAG.apk"
+          cd out/release
+          sha256sum "tether-go-$RELEASE_TAG.apk" > SHA256SUMS
+          cat SHA256SUMS
 
-      - name: Publish pre-release
-        uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
+      - name: Attest the verified APK
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          prerelease: true
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: tether-go-${{ github.ref_name }}.apk
+          subject-checksums: out/release/SHA256SUMS
+
+      - name: Upload assets for publication
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-release-${{ github.ref_name }}
+          path: out/release/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish pre-release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Only the changelog is read here; no project code runs with write access.
+      - name: Check out the changelog
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
+      - name: Download the verified assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: android-release-${{ github.ref_name }}
+          path: out/release/
+
+      - name: Write release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          # The changelog section for this version, up to the next "## " heading.
+          awk -v heading="## [$version]" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > section.md
+          if ! grep -q '[^[:space:]]' section.md; then
+            echo "::error::CHANGELOG.md has no \"## [$version]\" section. See RELEASE.md."
+            exit 1
+          fi
+          {
+            cat section.md
+            echo
+            echo "## Installing"
+            echo
+            echo "This APK is debug-signed for sideloading; release signing is not configured yet."
+            echo "Each build is signed with a different debug key, so Android will not install it"
+            echo "over an earlier build: uninstall the previous build first. Saved hosts, keys and"
+            echo "sessions are removed with it."
+            echo
+            echo "Verify the download before installing:"
+            echo
+            echo '```bash'
+            echo "sha256sum -c SHA256SUMS"
+            echo "gh attestation verify tether-go-$RELEASE_TAG.apk --repo $GITHUB_REPOSITORY"
+            echo '```'
+          } > notes.md
+
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run replaces the assets of the existing release.
+            gh release upload "$RELEASE_TAG" out/release/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$RELEASE_TAG" --notes-file notes.md --prerelease --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$RELEASE_TAG" out/release/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$RELEASE_TAG" \
+              --notes-file notes.md \
+              --prerelease \
+              --verify-tag
+          fi
