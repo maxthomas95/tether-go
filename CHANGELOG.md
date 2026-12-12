@@ -142,6 +142,12 @@ since the July dry run, where its transcripts were poor.
 - Session counts and connection actions consistently treat Connecting, Running,
   Waiting, and Idle as live; Idle sessions correctly offer Disconnect.
 
+### Security
+
+- Updated Bouncy Castle from 1.79 to 1.85. The app uses it for Ed25519 keys
+  and host-key signatures, and 1.79 has published advisories that later
+  versions fix.
+
 ### Fixed
 
 - The remote PTY now matches the terminal you see. The grid size reported by
