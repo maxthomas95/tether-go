@@ -44,7 +44,10 @@ Android app that is still sideloaded.
    headed exactly `## [{version}-{channel}.{N}] - YYYY-MM-DD` (for stable,
    `## [{version}]`). Leave an empty `## Unreleased` above it. The release
    workflow publishes this section as the release notes and fails if it is
-   missing.
+   missing. Preview them with
+   `python tools/release/release_notes.py v{version}-{channel}.{N} maxthomas95/tether-go`;
+   the script joins the changelog's wrapped lines, which GitHub would
+   otherwise show as line breaks.
 5. Run `./gradlew test lint assembleDebug`.
 6. Push, open a pull request titled `Release v{version}-{channel}.{N}`, and
    wait for the required checks on its exact head. Read the Sonar quality gate
