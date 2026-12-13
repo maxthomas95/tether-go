@@ -7,8 +7,11 @@ sealed interface Screen {
   data class NewSession(val hostId: String? = null, val workingDir: String? = null) : Screen
   data class Terminal(val sessionId: String) : Screen
   data object Hosts : Screen
-  /** Add (`hostId == null`) or edit a saved host. */
-  data class HostEditor(val hostId: String?) : Screen
+  /**
+   * Add (`hostId == null`) or edit a saved host. [thenNewSession]: a host added
+   * from New Session goes back there, selected, instead of to its chats.
+   */
+  data class HostEditor(val hostId: String?, val thenNewSession: Boolean = false) : Screen
   /** Browse, resume, and start Claude chats on a saved host. */
   data class HostChats(val hostId: String) : Screen
   data object Settings : Screen

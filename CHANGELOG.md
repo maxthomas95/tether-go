@@ -8,6 +8,14 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
 
 ### Changed
 
+- New Session only starts sessions on saved hosts, as desktop Tether only
+  starts them in saved environments. It no longer has address, port, user or
+  sign-in fields: pick a host and its saved key or password is used, or the
+  app asks for the password when none is saved. With no host yet, New Session
+  offers Add host and comes back with it selected. Hosts typed into the old
+  form were already saved, so nothing is lost. A session left unnamed takes
+  its folder's name, else its host's name rather than the bare address.
+
 - Build toolchain: Gradle 9.9.3, Android Gradle Plugin 9.5.3, Kotlin 2.4.21
   and Compose BOM 2026.12.00 (Compose 1.13). The app now compiles against
   API 37.1, which Compose 1.13 requires; the target SDK stays at 36, so

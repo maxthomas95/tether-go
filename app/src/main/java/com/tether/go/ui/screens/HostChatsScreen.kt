@@ -19,14 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,9 +62,9 @@ import com.tether.go.ssh.CredentialAccess
 import com.tether.go.ssh.SshStoredAuthResolver
 import com.tether.go.ssh.unavailableMessage
 import com.tether.go.ui.security.LocalCredentialUnlock
-import com.tether.go.ui.components.CheckboxRow
 import com.tether.go.ui.components.HostKeyPromptDialog
 import com.tether.go.ui.components.SelectableChip
+import com.tether.go.ui.components.SshPasswordDialog
 import com.tether.go.ui.components.StatusDot
 import com.tether.go.ui.components.TetherTextField
 import com.tether.go.ui.components.TetherTopBar
@@ -316,7 +314,7 @@ fun HostChatsScreen(
   }
 
   if (showPasswordDialog) {
-    PasswordDialog(
+    SshPasswordDialog(
       host = host,
       error = passwordError,
       onDismiss = { showPasswordDialog = false },
@@ -496,34 +494,3 @@ private fun MessageCard(
   }
 }
 
-@Composable
-private fun PasswordDialog(
-  host: SshHostRecord,
-  error: String?,
-  onDismiss: () -> Unit,
-  onSubmit: (password: String, remember: Boolean) -> Unit,
-) {
-  val theme = LocalTetherTheme.current
-  var password by remember { mutableStateOf("") }
-  var rememberPassword by remember { mutableStateOf(true) }
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("SSH password") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(host.displayName, color = theme.textSecondary, style = MonoLabel)
-        TetherTextField(password, { password = it }, "Password", isPassword = true, modifier = Modifier.fillMaxWidth())
-        CheckboxRow(
-          checked = rememberPassword,
-          onCheckedChange = { rememberPassword = it },
-          label = "Remember on this phone",
-        )
-        error?.let { Text(it, color = theme.statusDead, style = MaterialTheme.typography.labelMedium) }
-      }
-    },
-    confirmButton = {
-      TextButton(enabled = password.isNotEmpty(), onClick = { onSubmit(password, rememberPassword) }) { Text("Connect") }
-    },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
-}

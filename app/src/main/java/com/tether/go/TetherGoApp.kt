@@ -582,9 +582,11 @@ private fun ScreenContent(
     is Screen.NewSession -> NewSessionScreen(
       launchDefaultsStore = service.settings.launchDefaults,
       hostStore = service.hostStore,
-      privateKeyStore = service.privateKeyStore,
       passwordStore = service.passwordStore,
+      authResolver = service.authResolver,
       onCancel = nav.back,
+      // Replace the form: the editor comes back to a fresh one with the host selected.
+      onAddHost = { nav.replace(Screen.HostEditor(hostId = null, thenNewSession = true)) },
       onStart = { draft, auth ->
         ensureForeground()
         manager.createSession(draft, auth, appearanceFor(theme), DEFAULT_TERMINAL_SIZE).fold(
@@ -621,8 +623,16 @@ private fun ScreenContent(
       privateKeyStore = service.privateKeyStore,
       passwordStore = service.passwordStore,
       onCancel = nav.back,
-      // A new host goes straight to its chats; an edit returns where it came from.
-      onSaved = { id -> if (screen.hostId == null) nav.replace(Screen.HostChats(id)) else nav.back() },
+      thenNewSession = screen.thenNewSession,
+      // A new host goes straight to its chats (or back to New Session when it
+      // was added from there); an edit returns where it came from.
+      onSaved = { id ->
+        when {
+          screen.thenNewSession -> nav.replace(Screen.NewSession(hostId = id))
+          screen.hostId == null -> nav.replace(Screen.HostChats(id))
+          else -> nav.back()
+        }
+      },
     )
 
     is Screen.HostChats -> {
