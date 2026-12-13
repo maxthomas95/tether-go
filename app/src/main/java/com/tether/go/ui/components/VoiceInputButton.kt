@@ -14,10 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -28,11 +27,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.tether.go.R
 import com.tether.go.ui.theme.LocalTetherTheme
 
 /**
@@ -45,6 +50,8 @@ import com.tether.go.ui.theme.LocalTetherTheme
 fun VoiceInputButton(
   onTranscript: (String) -> Unit,
   modifier: Modifier = Modifier,
+  /** The tabletop deck's larger cell. */
+  large: Boolean = false,
 ) {
   val theme = LocalTetherTheme.current
   val context = LocalContext.current
@@ -110,11 +117,13 @@ fun VoiceInputButton(
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier
-      .height(40.dp)
-      .sizeIn(minWidth = 52.dp)
+      .height(if (large) 52.dp else 40.dp)
       .clip(RoundedCornerShape(8.dp))
-      .background(if (listening) theme.statusDead.copy(alpha = 0.25f) else theme.bgActive)
-      .padding(horizontal = 12.dp)
+      .background(if (listening) theme.statusDead.copy(alpha = 0.22f) else Color.Transparent)
+      .semantics {
+        role = Role.Button
+        contentDescription = if (listening) "Listening. Release to type what you said" else "Hold to dictate"
+      }
       .pointerInput(hasPermission, recognizer) {
         detectTapGestures(
           onPress = {
@@ -129,10 +138,12 @@ fun VoiceInputButton(
         )
       },
   ) {
-    Text(
-      text = if (listening) "● rec" else "🎤",
-      color = if (listening) theme.statusDead else theme.textPrimary,
-      fontSize = 14.sp,
+    Icon(
+      painter = painterResource(R.drawable.ic_quick_mic),
+      // The Box above carries the spoken name and state.
+      contentDescription = null,
+      tint = if (listening) theme.statusDead else theme.textSecondary,
+      modifier = Modifier.size(if (large) 24.dp else 20.dp),
     )
   }
 }

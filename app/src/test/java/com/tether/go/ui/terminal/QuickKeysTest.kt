@@ -96,14 +96,33 @@ class QuickKeysTest {
 
   @Test
   fun theNewLineKeyIsALineFeedNotEnter() {
-    val newLine = ANSWER_KEYS.single { it.description == "New line without sending" }
+    val newLine = ALL_QUICK_KEYS.single { it.description == "New line without sending" }
     assertEquals(listOf("char(0,\n)"), send(newLine.action))
   }
 
   @Test
   fun everyKeyHasADistinctLabelAndADescription() {
-    val all = ANSWER_KEYS + CONTROL_KEYS
+    val all = ALL_QUICK_KEYS
     assertEquals(all.size, all.map { it.label }.toSet().size)
     assertTrue(all.all { it.description.isNotBlank() })
+  }
+
+  @Test
+  fun everyModifierIsOnTheBarOrInThePanelExactlyOnce() {
+    val modifiers = (BAR_KEY_GROUPS + MORE_KEY_GROUPS).flatten().filterIsInstance<QuickSlot.Modifier>().map { it.key }
+    assertEquals(ModifierKey.entries.toList(), modifiers.sortedBy { it.ordinal })
+  }
+
+  @Test
+  fun panelGroupsAreFullRowsOfSix() {
+    // Each group fills one row on a folded phone; a short group leaves a gap.
+    assertTrue(MORE_KEY_GROUPS.all { it.size == 6 })
+  }
+
+  @Test
+  fun answeringKeysStayOneTapAway() {
+    // Esc, the menu arrows and Enter answer most agent prompts without the panel.
+    val bar = BAR_KEY_GROUPS.flatten().filterIsInstance<QuickSlot.Key>().map { it.spec.description } + ENTER_KEY.description
+    assertTrue(bar.containsAll(listOf("Escape", "Up", "Down", "Enter")))
   }
 }

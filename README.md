@@ -273,12 +273,15 @@ into it. A session that merely went quiet fades to **Idle** after 30 seconds.
 The quick bar above the keyboard (the deck below the fold in tabletop) is for
 answering an agent without hunting through the on-screen keyboard.
 
-- **First row:** keyboard, voice, **⋯**, Esc, ↑, ↓, Enter, 1, 2, 3, Y, N and a
-  new-line key that adds a line without sending.
-- **Second row:** Ctrl, Alt, Shift, Tab, ←, →, PgUp, PgDn, Home, End, ^C, ^D,
-  / and Paste. **⋯** hides or shows this row.
+- **The bar** is one row that always fits the screen: keyboard, voice, Esc,
+  Tab, Ctrl, ↑, ↓ and a wide Enter.
+- **More keys.** The chevron at the end opens a panel above the bar, in three
+  rows: 1, 2, 3, Y, N and a new-line key that adds a line without sending;
+  ^C, ^D, /, Paste, Alt and Shift; ←, →, Home, End, PgUp and PgDn. It stays
+  open until you close it.
 - **Ctrl, Alt and Shift are sticky.** Tap once to apply to the next key (from
-  the bar or the keyboard); tap again to lock; tap a third time to release.
+  the bar or the keyboard; the key is outlined); tap again to lock (filled,
+  with a dot); tap a third time to release.
 - **Links** a program marks as hyperlinks open in the browser when tapped.
   Only web links are opened.
 - **Clipboard.** A remote program can copy text to the phone's clipboard (a
@@ -292,7 +295,7 @@ answering an agent without hunting through the on-screen keyboard.
 
 | Quick bar | Reply from the notification |
 | --- | --- |
-| ![A terminal with the two-row quick bar](docs/screenshots/intervene/quick-bar.png) | ![A session notification with a reply being typed](docs/screenshots/intervene/notification-reply.png) |
+| ![A terminal with the quick bar and its more-keys panel open](docs/screenshots/intervene/quick-bar.png) | ![A session notification with a reply being typed](docs/screenshots/intervene/notification-reply.png) |
 
 ## Documentation
 

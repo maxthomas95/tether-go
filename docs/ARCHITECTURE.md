@@ -125,7 +125,8 @@ TetherGoApp (root)
   does not fade to idle) and PTY resize (a repaint right after a resize is not
   activity for a session at rest).
 - **Terminal input helpers.** `ui/terminal/` holds the quick bar and tabletop
-  deck (`QuickBar.kt`), the key table and how each key is sent
+  deck (`QuickBar.kt`: one weighted row that never scrolls, plus a "more keys"
+  panel of fixed rows), the key layout and how each key is sent
   (`QuickKeys.kt`), and `StickyModifiers`, which is also `termlib`'s
   `ModifierManager` so a pending Ctrl, Alt or Shift applies to soft-keyboard
   input too. Every key goes through the emulator's key encoder, never as a
