@@ -42,7 +42,7 @@ credentials need a secure lock screen. The helpers assume PIN `1234`; set
 ```sh
 ./gradlew assembleDebug
 . tools/emulator-rig/rig.sh
-app_install && app_start
+app_install && app_start   # com.tether.go.dev; TETHER_RIG_PACKAGE=com.tether.go for a release build
 ui texts                 # what is on screen, with tap coordinates
 ui tap "New session"
 fold                     # cover screen (folding locks the emulator; this unlocks it)

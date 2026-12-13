@@ -76,10 +76,15 @@ Use the Gradle wrapper. These commands exist now:
 
 - `./gradlew test`: run unit tests.
 - `./gradlew lint`: run Android lint.
-- `./gradlew assembleDebug`: build a debug APK.
+- `./gradlew assembleDebug`: build a debug APK (`com.tether.go.dev`, installs
+  beside the release app).
+- `./gradlew assembleRelease`: build the unsigned, R8-shrunk release APK.
 
-Do not document `./gradlew assembleRelease` as a release command until signing is
-configured.
+Only the `Release` workflow signs a release APK, in a job that runs no project
+code (see `RELEASE.md`). Never commit the release key or add a release signing
+config to Gradle. R8 cannot see classes used only by name (JCA providers,
+reflection): give them keep rules in `app/proguard-rules.pro` and check a
+release build on a device when that code changes.
 
 Follow `RELEASE.md` to cut a release. It also lists the checks the `main`
 ruleset requires; keep that table in step with `.github/workflows/`.

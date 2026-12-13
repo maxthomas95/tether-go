@@ -1,7 +1,7 @@
 """Run with: python3 -m unittest discover -s tools/release"""
 import unittest
 
-from release_notes import changelog_section, release_notes, unwrap
+from release_notes import SIGNING_CERT_SHA256, changelog_section, release_notes, unwrap
 
 CHANGELOG = """# Changelog
 
@@ -68,6 +68,8 @@ class ReleaseNotesTest(unittest.TestCase):
         notes = release_notes(CHANGELOG, "v0.1.0-beta.4", "owner/repo")
         self.assertTrue(notes.startswith("The first paragraph is wrapped across two lines.\n"))
         self.assertIn("gh attestation verify tether-go-v0.1.0-beta.4.apk --repo owner/repo", notes)
+        self.assertIn("apksigner verify --print-certs tether-go-v0.1.0-beta.4.apk", notes)
+        self.assertIn(f"`{SIGNING_CERT_SHA256}`", notes)
 
     def test_missing_section_fails(self):
         with self.assertRaises(SystemExit):
