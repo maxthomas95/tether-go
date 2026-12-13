@@ -140,7 +140,10 @@ fun NewSessionScreen(
       }
       startError = onStart(
         SessionDraft(
-          label = label,
+          // Unnamed, a session takes its folder's name, else its host's name.
+          label = label.trim().ifEmpty {
+            launchProfile.workingDir.orEmpty().trim().trimEnd('/').substringAfterLast('/').ifEmpty { host.title }
+          },
           hostId = host.id,
           host = host.host,
           port = host.port,
