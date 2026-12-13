@@ -12,9 +12,10 @@ Tether Go is the "on the go" surface in the Tether product family:
 
 Tether Go now carries the Tether product identity. The session list is the home
 screen — phone-owned sessions grouped by host, with CLI-tool chips and status
-dots. A New Session flow gathers an SSH host, auth, CLI tool (Claude, Codex,
-Copilot, OpenCode, or Custom), working directory, launch flags, environment
-variables, and a label, then connects directly, confirms and pins the first
+dots. A New Session flow picks a saved SSH host (sessions only run on saved
+hosts, as they only run in saved environments in desktop Tether), then a CLI
+tool (Claude, Codex, Copilot, OpenCode, or Custom), working directory, launch
+flags, environment variables, and a label, then connects directly, confirms and pins the first
 presented host key, requests an `xterm-256color` PTY, and types the launch
 command into a full-screen terminal with a mobile quick bar. All 11 built-in desktop themes, the Tether logo, and live theme switching
 are in place, including Nord, Gruvbox Dark, Gruvbox Light, and Harbor. Saved

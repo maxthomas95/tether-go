@@ -55,6 +55,8 @@ fun HostEditorScreen(
   passwordStore: SshPasswordStore,
   onCancel: () -> Unit,
   onSaved: (String) -> Unit,
+  /** Saving a new host returns to New Session rather than opening its chats. */
+  thenNewSession: Boolean = false,
 ) {
   val theme = LocalTetherTheme.current
   val existing = remember(hostId) { hostStore.loadHosts().firstOrNull { it.id == hostId } }
@@ -207,7 +209,14 @@ fun HostEditorScreen(
         disabledContentColor = theme.textMuted,
       ),
     ) {
-      Text(if (existing == null) "Save & browse chats" else "Save", fontWeight = FontWeight.SemiBold)
+      Text(
+        when {
+          existing != null -> "Save"
+          thenNewSession -> "Save & continue"
+          else -> "Save & browse chats"
+        },
+        fontWeight = FontWeight.SemiBold,
+      )
     }
   }
 

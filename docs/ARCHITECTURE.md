@@ -89,12 +89,19 @@ TetherGoApp (root)
     - theme + font state, in-memory navigation back stack
         |
         +-- SessionListScreen   (home: sessions grouped by host, status, CLI chips)
-        +-- NewSessionScreen    (host/auth/CLI/dir/flags/env/label -> SessionDraft)
+        +-- NewSessionScreen    (saved host/CLI/dir/flags/env/label -> SessionDraft)
         +-- TerminalScreen      (termlib terminal + mobile quick bar)
         +-- HostsScreen         (manage hosts + imported keys)
         +-- SettingsScreen      (theme, terminal font, notifications, CLI defaults, about)
 ```
 
+- **Sessions run on saved hosts.** As desktop Tether requires a saved
+  environment, New Session only picks a saved host; it has no address or
+  sign-in fields. The host's stored key or password is resolved through
+  `SshStoredAuthResolver` (after a credential unlock when needed), and a host
+  with no saved password asks for one in `SshPasswordDialog`. With no host
+  saved, New Session offers Add host, and the editor returns to New Session
+  with the new host selected.
 - **Posture-aware layout.** `ui/fold/WindowPosture.kt` turns the window width
   and the Jetpack WindowManager `FoldingFeature` into one of four postures with
   a pure, unit-tested function: `Compact` (cover screen, slab phones),
@@ -200,7 +207,7 @@ TetherGoApp (root)
   only guided choices, not manual arguments or explicit resume intent. Later
   defaults changes cannot alter existing Session flags or reconnect commands.
   `SessionLaunchState.resolveLaunch` is shared by preview and Start; Start resolves
-  afresh from current inputs before key reads or host saves, never from a cached
+  afresh from current inputs before credential reads, never from a cached
   preview. Editor actions and default-restore callbacks reject a stale composed
   tool so rapid switches cannot apply another CLI's draft/defaults.
   This is phone-local preference parity, not backend sync or named launch profiles.

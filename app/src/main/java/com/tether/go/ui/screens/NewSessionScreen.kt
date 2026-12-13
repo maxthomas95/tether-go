@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tether.go.cli.CliToolId
@@ -45,35 +44,38 @@ import com.tether.go.ssh.SshAuthMaterial
 import com.tether.go.ssh.SshHostRecord
 import com.tether.go.ssh.SshHostStore
 import com.tether.go.ssh.SshPasswordStore
-import com.tether.go.ssh.SshPrivateKeyStore
-import com.tether.go.ssh.parseSshPort
+import com.tether.go.ssh.SshStoredAuthResolver
 import com.tether.go.ui.components.CheckboxRow
 import com.tether.go.ui.components.GuidedLaunchFields
-import com.tether.go.ui.components.PrivateKeyImportFlow
 import com.tether.go.ui.components.SectionHeader
 import com.tether.go.ui.components.SelectableChip
-import com.tether.go.ui.components.SshAuthMode
-import com.tether.go.ui.components.SshAuthSection
+import com.tether.go.ui.components.SshPasswordDialog
 import com.tether.go.ui.components.TetherTextField
 import com.tether.go.ui.components.TetherTopBar
 import com.tether.go.ui.security.LocalCredentialUnlock
 import com.tether.go.ui.theme.LocalTetherTheme
-import java.util.UUID
+import com.tether.go.ui.theme.MonoLabel
 
 /**
- * New Session flow: pick or enter an SSH host, choose auth, the CLI tool, a
- * working directory, common launch flags, environment variables, and a label.
- * Builds a [SessionDraft] + [SshAuthMaterial] and hands them to [onStart].
- * [initialHostId] / [initialWorkingDir] prefill the form (e.g. "New session"
- * from a host's chat list).
+ * New Session flow: pick a saved host, then the CLI tool, a working directory,
+ * common launch flags, environment variables, and a label. Builds a
+ * [SessionDraft] and hands it to [onStart] with the host's stored credentials,
+ * asking for its password only when none is saved.
+ *
+ * Sessions only run on saved hosts, as they only run in saved environments in
+ * desktop Tether: a host keeps the address, sign-in and trusted host key in
+ * one place, so this form never asks for connection details. With no host
+ * saved it offers [onAddHost] instead. [initialHostId] / [initialWorkingDir]
+ * prefill the form (e.g. "New session" from a host's chat list).
  */
 @Composable
 fun NewSessionScreen(
   launchDefaultsStore: LaunchDefaultsStore,
   hostStore: SshHostStore,
-  privateKeyStore: SshPrivateKeyStore,
   passwordStore: SshPasswordStore,
+  authResolver: SshStoredAuthResolver,
   onCancel: () -> Unit,
+  onAddHost: () -> Unit,
   /** Returns an error message when the session could not be started, else null. */
   onStart: (SessionDraft, SshAuthMaterial) -> String?,
   initialHostId: String? = null,
@@ -82,19 +84,11 @@ fun NewSessionScreen(
   val theme = LocalTetherTheme.current
   val credentialUnlock = LocalCredentialUnlock.current
 
-  var savedHosts by remember { mutableStateOf(hostStore.loadHosts()) }
-  var savedKeys by remember {
-    mutableStateOf(runCatching { privateKeyStore.loadPrivateKeys() }.getOrDefault(emptyList()))
+  val savedHosts = remember { hostStore.loadHosts() }
+  var selectedHostId by remember {
+    mutableStateOf((savedHosts.firstOrNull { it.id == initialHostId } ?: savedHosts.firstOrNull())?.id)
   }
-
-  var selectedHostId by remember { mutableStateOf<String?>(null) }
-  var host by remember { mutableStateOf("") }
-  var port by remember { mutableStateOf("22") }
-  var username by remember { mutableStateOf("") }
-  var password by remember { mutableStateOf("") }
-  var authMode by remember { mutableStateOf(SshAuthMode.Password) }
-  var rememberPassword by remember { mutableStateOf(true) }
-  var selectedKeyId by remember { mutableStateOf<String?>(null) }
+  val selectedHost = savedHosts.firstOrNull { it.id == selectedHostId }
 
   var launchState by remember(launchDefaultsStore) {
     mutableStateOf(SessionLaunchState(CliToolId.CLAUDE).restoreDefaults(
@@ -112,11 +106,10 @@ fun NewSessionScreen(
   var envRows by remember { mutableStateOf(listOf<Pair<String, String>>()) }
   var label by remember { mutableStateOf("") }
 
-  var showImport by remember { mutableStateOf(false) }
-  var keyError by remember { mutableStateOf<String?>(null) }
+  var authError by remember(selectedHostId) { mutableStateOf<String?>(null) }
+  var showPasswordDialog by remember { mutableStateOf(false) }
   var starting by remember { mutableStateOf(false) }
 
-  val portValid = parseSshPort(port) != null
   // Keep manual input separate: clearing controls restores it without rewriting.
   val rawFlags = selectedFlags.toList() + listOf(extraArgs).filter { it.isNotBlank() }
   val env = envRows.filter { it.first.isNotBlank() }.associate { it.first.trim() to it.second }
@@ -132,105 +125,32 @@ fun NewSessionScreen(
   var startError by remember(launchState, rawFlags, customBinary, workingDir, env) {
     mutableStateOf<String?>(null)
   }
-  val authReady = when (authMode) {
-    SshAuthMode.Password -> password.isNotEmpty()
-    SshAuthMode.PrivateKey -> selectedKeyId != null
-  }
-  val canStart = host.isNotBlank() && username.isNotBlank() && portValid && authReady &&
+  val canStart = selectedHost != null &&
     (cliTool != CliToolId.CUSTOM || customBinary.isNotBlank()) && preview.isSuccess && !starting
 
-  fun applyHost(record: SshHostRecord) {
-    selectedHostId = record.id
-    host = record.host
-    port = record.port.toString()
-    username = record.username
-    val keyId = record.privateKeyId
-    if (keyId != null && savedKeys.any { it.id == keyId }) {
-      selectedKeyId = keyId
-      authMode = SshAuthMode.PrivateKey
-    } else if (passwordStore.hasPassword(record.id)) {
-      authMode = SshAuthMode.Password
-      // Prefill the saved password. If it is locked the system prompt comes
-      // first; if the user declines, the field stays empty for them to type.
-      credentialUnlock.withCredentials {
-        if (selectedHostId == record.id) {
-          password = runCatching { passwordStore.loadPassword(record.id) }.getOrNull().orEmpty()
-        }
-      }
-    }
-  }
-
-  LaunchedEffect(initialHostId) {
-    savedHosts.firstOrNull { it.id == initialHostId }?.let(::applyHost)
-  }
-
-  fun ensureHostSaved(parsedPort: Int): String {
-    val existing = savedHosts.firstOrNull { it.id == selectedHostId }
-      ?: savedHosts.firstOrNull {
-        it.host.equals(host.trim(), ignoreCase = true) && it.port == parsedPort && it.username == username.trim()
-      }
-    val now = System.currentTimeMillis()
-    val record = SshHostRecord(
-      id = existing?.id ?: UUID.randomUUID().toString(),
-      host = host.trim(),
-      port = parsedPort,
-      username = username.trim(),
-      createdAtMillis = existing?.createdAtMillis ?: now,
-      updatedAtMillis = now,
-      privateKeyId = if (authMode == SshAuthMode.PrivateKey) selectedKeyId else existing?.privateKeyId,
-      label = existing?.label,
-    )
-    savedHosts = hostStore.upsertHost(record)
-    selectedHostId = record.id
-    return record.id
-  }
-
-  fun startNow() {
+  fun launch(host: SshHostRecord, auth: SshAuthMaterial) {
     // Event callbacks can run before recomposition. Never launch a cached preview.
-    if (starting || host.isBlank() || username.isBlank()) return
-    val parsedPort = parseSshPort(port) ?: return
-    if (authMode == SshAuthMode.Password && password.isEmpty()) return
-    if (authMode == SshAuthMode.PrivateKey && selectedKeyId == null) return
+    if (starting) return
     starting = true
     var launched = false
     try {
-      // Validate the current launch snapshot before key reads, host saves or SSH.
       val launchProfile = runCatching { resolveCurrentLaunch().profile }.getOrElse {
         startError = it.message ?: "Session could not be launched"
         return
       }
-      val auth = when (authMode) {
-        SshAuthMode.Password -> SshAuthMaterial.Password(password)
-        SshAuthMode.PrivateKey -> {
-          val keyId = selectedKeyId ?: return
-          val material = runCatching { privateKeyStore.loadPrivateKeyMaterial(keyId) }.getOrElse {
-            keyError = "Private key storage could not be read"
-            return
-          } ?: run {
-            keyError = "Selected private key is unavailable"
-            return
-          }
-          SshAuthMaterial.PrivateKey(material.privateKeyData, material.passphrase)
-        }
-      }
-      val hostId = ensureHostSaved(parsedPort)
-      if (authMode == SshAuthMode.Password && rememberPassword) {
-        // Best effort: a storage failure must not block starting the session.
-        runCatching { passwordStore.savePassword(hostId, password) }
-      }
       startError = onStart(
         SessionDraft(
           label = label,
-          hostId = hostId,
-          host = host.trim(),
-          port = parsedPort,
-          username = username.trim(),
+          hostId = host.id,
+          host = host.host,
+          port = host.port,
+          username = host.username,
           cliTool = launchProfile.cliTool,
           customBinary = launchProfile.customBinary,
           workingDir = launchProfile.workingDir,
           flags = launchProfile.flags,
           env = launchProfile.env,
-          privateKeyId = if (authMode == SshAuthMode.PrivateKey) selectedKeyId else null,
+          privateKeyId = host.privateKeyId,
           resumeToolSessionId = launchProfile.resumeToolSessionId,
         ),
         auth,
@@ -242,13 +162,30 @@ fun NewSessionScreen(
   }
 
   fun start() {
-    when {
-      // Reading the key decrypts it, so it must be unlocked first.
-      authMode == SshAuthMode.PrivateKey ->
-        credentialUnlock.withCredentials(onUnavailable = { keyError = it }) { startNow() }
-      // Saving the password is best effort: start either way.
-      rememberPassword -> credentialUnlock.withCredentials(onUnavailable = { startNow() }) { startNow() }
-      else -> startNow()
+    val host = selectedHost ?: return
+    // Validate the launch before unlocking credentials or asking for a password.
+    runCatching { resolveCurrentLaunch() }.onFailure {
+      startError = it.message ?: "Session could not be launched"
+      return
+    }
+    authError = null
+    fun withStoredAuth() {
+      val auth = authResolver.resolve(host.id, host.privateKeyId)
+      when {
+        auth != null -> launch(host, auth)
+        // A key-only host has nothing to fall back to.
+        host.privateKeyId != null -> authError = "The private key for this host could not be read. Check it under Hosts."
+        else -> showPasswordDialog = true
+      }
+    }
+    if (authResolver.hasStoredAuth(host.id, host.privateKeyId)) {
+      credentialUnlock.withCredentials(
+        onUnavailable = { message ->
+          if (host.privateKeyId != null) authError = message else showPasswordDialog = true
+        },
+      ) { withStoredAuth() }
+    } else {
+      showPasswordDialog = true
     }
   }
 
@@ -260,6 +197,11 @@ fun NewSessionScreen(
   ) {
     TetherTopBar(title = "New session", onBack = onCancel)
 
+    if (savedHosts.isEmpty()) {
+      NoHostsYet(onAddHost = onAddHost, modifier = Modifier.weight(1f))
+      return@Column
+    }
+
     Column(
       modifier = Modifier
         .weight(1f)
@@ -267,48 +209,29 @@ fun NewSessionScreen(
         .padding(horizontal = 16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      // ── Connection ───────────────────────────────────────────────
-      SectionHeader("Connection")
-      if (savedHosts.isNotEmpty()) {
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          savedHosts.forEach { record ->
-            SelectableChip(
-              label = record.label ?: record.displayName,
-              selected = record.id == selectedHostId,
-              onClick = { applyHost(record) },
-            )
-          }
+      // ── Host ─────────────────────────────────────────────────────
+      SectionHeader("Host")
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        savedHosts.forEach { record ->
+          SelectableChip(
+            label = record.title,
+            selected = record.id == selectedHostId,
+            onClick = { selectedHostId = record.id },
+          )
         }
+        SelectableChip(label = "+ Add host", selected = false, onClick = onAddHost)
       }
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TetherTextField(host, { host = it; selectedHostId = null }, "Host", modifier = Modifier.weight(2f))
-        TetherTextField(port, { port = it }, "Port", modifier = Modifier.weight(1f), isError = !portValid, keyboardType = KeyboardType.Number)
-      }
-      TetherTextField(username, { username = it }, "Username", modifier = Modifier.fillMaxWidth())
-
-      // ── Auth ─────────────────────────────────────────────────────
-      SshAuthSection(
-        mode = authMode,
-        onModeChange = { authMode = it },
-        password = password,
-        onPasswordChange = { password = it },
-        keys = savedKeys,
-        selectedKeyId = selectedKeyId,
-        onSelectKey = { selectedKeyId = it; keyError = null },
-        onImportClick = { showImport = true },
-        keyError = keyError,
-      )
-      if (authMode == SshAuthMode.Password) {
-        CheckboxRow(
-          checked = rememberPassword,
-          onCheckedChange = { rememberPassword = it },
-          label = "Remember password on this phone",
-          detail = "Encrypted with the Android Keystore",
+      selectedHost?.let { host ->
+        Text(
+          "${host.displayName} · ${host.signInSummary(passwordStore)}",
+          color = theme.textMuted,
+          style = MonoLabel,
         )
       }
+      authError?.let { Text(it, color = theme.statusDead, style = MaterialTheme.typography.bodySmall) }
 
       // ── Launch ───────────────────────────────────────────────────
       SectionHeader("CLI tool")
@@ -454,16 +377,57 @@ fun NewSessionScreen(
     }
   }
 
-  if (showImport) {
-    PrivateKeyImportFlow(
-      privateKeyStore = privateKeyStore,
-      onDismiss = { showImport = false },
-      onImported = { metadata ->
-        savedKeys = runCatching { privateKeyStore.loadPrivateKeys() }.getOrDefault(savedKeys)
-        selectedKeyId = metadata.id
-        authMode = SshAuthMode.PrivateKey
-        showImport = false
+  val passwordHost = selectedHost
+  if (showPasswordDialog && passwordHost != null) {
+    SshPasswordDialog(
+      host = passwordHost,
+      error = null,
+      onDismiss = { showPasswordDialog = false },
+      onSubmit = { password, remember ->
+        showPasswordDialog = false
+        if (remember) {
+          // Best effort: the session starts with the typed password either way.
+          credentialUnlock.withCredentials { runCatching { passwordStore.savePassword(passwordHost.id, password) } }
+        }
+        launch(passwordHost, SshAuthMaterial.Password(password))
       },
     )
+  }
+}
+
+/** How a saved host signs in, as the New Session form summarizes it. */
+private fun SshHostRecord.signInSummary(passwordStore: SshPasswordStore): String = when {
+  privateKeyId != null -> "private key"
+  passwordStore.hasPassword(id) -> "saved password"
+  else -> "asks for password"
+}
+
+/** New Session with no saved host: sessions need one, so offer to add it. */
+@Composable
+private fun NoHostsYet(onAddHost: () -> Unit, modifier: Modifier = Modifier) {
+  val theme = LocalTetherTheme.current
+  Column(
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(32.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
+  ) {
+    Text("Add a host first", color = theme.textPrimary, style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(8.dp))
+    Text(
+      "Sessions run on a saved host. It keeps the address, sign-in and trusted host key " +
+        "in one place, so starting a session is just picking one.",
+      color = theme.textMuted,
+      style = MaterialTheme.typography.bodyMedium,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(20.dp))
+    Button(
+      onClick = onAddHost,
+      colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = theme.btnPrimaryText),
+    ) {
+      Text("+  Add host", fontWeight = FontWeight.SemiBold)
+    }
   }
 }
