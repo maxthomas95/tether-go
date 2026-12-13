@@ -15,6 +15,15 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
   offers Add host and comes back with it selected. Hosts typed into the old
   form were already saved, so nothing is lost. A session left unnamed takes
   its folder's name, else its host's name rather than the bare address.
+- The terminal quick bar is redesigned. It is one row that always fits the
+  screen, with nothing hidden off the edge: keyboard and voice, Esc, Tab, Ctrl,
+  the up and down arrows, and a wide Enter in the accent color. The rest (menu
+  digits, Y and N, new line, Ctrl+C and Ctrl+D, slash, paste, Alt, Shift and
+  the navigation keys) is one tap away in a panel of three tidy rows that
+  opens above the bar and stays open if you leave it open. Keys are
+  same-width keycaps with a keyboard tap; a modifier on for one key is
+  outlined, a locked one is filled and dotted. The tabletop deck uses the
+  same layout with larger keys.
 
 - Build toolchain: Gradle 9.9.3, Android Gradle Plugin 9.5.3, Kotlin 2.4.21
   and Compose BOM 2026.12.00 (Compose 1.13). The app now compiles against

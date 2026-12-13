@@ -35,42 +35,75 @@ class QuickKeySpec(
   val action: QuickAction,
 )
 
+/** One place on the bar: a key, or a sticky modifier toggle. */
+sealed interface QuickSlot {
+  data class Key(val spec: QuickKeySpec) : QuickSlot
+
+  data class Modifier(val key: ModifierKey) : QuickSlot
+}
+
+private fun key(label: String, description: String, action: QuickAction) =
+  QuickSlot.Key(QuickKeySpec(label, description, action))
+
 /**
- * Answering an agent: its prompts are menus (arrows, Enter, a digit), yes/no
- * questions, or a text box. These lead the bar so they are on screen without
- * scrolling on a folded phone.
+ * The bar's keys between the tool buttons and Enter: what answering an agent
+ * and editing a prompt need most. Agent prompts are menus (arrows, Enter) and
+ * Esc backs out; Tab and Ctrl cover the shell. Every key is on screen at once,
+ * so there is nothing to scroll for.
  */
-val ANSWER_KEYS: List<QuickKeySpec> = listOf(
-  QuickKeySpec("Esc", "Escape", QuickAction.Key(VTermKey.ESCAPE)),
-  QuickKeySpec("↑", "Up", QuickAction.Key(VTermKey.UP)),
-  QuickKeySpec("↓", "Down", QuickAction.Key(VTermKey.DOWN)),
-  QuickKeySpec("⏎", "Enter", QuickAction.Key(VTermKey.ENTER)),
-  QuickKeySpec("1", "1", QuickAction.Character('1')),
-  QuickKeySpec("2", "2", QuickAction.Character('2')),
-  QuickKeySpec("3", "3", QuickAction.Character('3')),
-  QuickKeySpec("Y", "y", QuickAction.Character('y')),
-  QuickKeySpec("N", "n", QuickAction.Character('n')),
-  // A bare line feed (what Ctrl+J types): Claude Code and Codex both read it
-  // as "new line without sending", which a touch keyboard's Enter cannot say.
-  // It is sent as the character, not as Ctrl+J, which the emulator would
-  // encode as an escape sequence.
-  QuickKeySpec("⇧⏎", "New line without sending", QuickAction.Chord(0, '\n')),
+val BAR_KEY_GROUPS: List<List<QuickSlot>> = listOf(
+  listOf(
+    key("Esc", "Escape", QuickAction.Key(VTermKey.ESCAPE)),
+    key("Tab", "Tab", QuickAction.Key(VTermKey.TAB)),
+    QuickSlot.Modifier(ModifierKey.Ctrl),
+  ),
+  listOf(
+    key("↑", "Up", QuickAction.Key(VTermKey.UP)),
+    key("↓", "Down", QuickAction.Key(VTermKey.DOWN)),
+  ),
 )
 
-/** Everything else a touch keyboard lacks. The sticky modifiers sit in front of these. */
-val CONTROL_KEYS: List<QuickKeySpec> = listOf(
-  QuickKeySpec("Tab", "Tab", QuickAction.Key(VTermKey.TAB)),
-  QuickKeySpec("←", "Left", QuickAction.Key(VTermKey.LEFT)),
-  QuickKeySpec("→", "Right", QuickAction.Key(VTermKey.RIGHT)),
-  QuickKeySpec("PgUp", "Page up", QuickAction.Key(VTermKey.PAGEUP)),
-  QuickKeySpec("PgDn", "Page down", QuickAction.Key(VTermKey.PAGEDOWN)),
-  QuickKeySpec("Home", "Home", QuickAction.Key(VTermKey.HOME)),
-  QuickKeySpec("End", "End", QuickAction.Key(VTermKey.END)),
-  QuickKeySpec("^C", "Control C", QuickAction.Chord(VTERM_MOD_CTRL, 'c')),
-  QuickKeySpec("^D", "Control D", QuickAction.Chord(VTERM_MOD_CTRL, 'd')),
-  QuickKeySpec("/", "Slash", QuickAction.Character('/')),
-  QuickKeySpec("Paste", "Paste from the clipboard", QuickAction.Paste),
+/** Enter ends the bar, wider and in the accent color: it sends. */
+val ENTER_KEY = QuickKeySpec("⏎", "Enter", QuickAction.Key(VTermKey.ENTER))
+
+/** The "more keys" panel: three rows of six, by what they are for. */
+val MORE_KEY_GROUPS: List<List<QuickSlot>> = listOf(
+  // Answering an agent: menu digits and yes/no.
+  listOf(
+    key("1", "1", QuickAction.Character('1')),
+    key("2", "2", QuickAction.Character('2')),
+    key("3", "3", QuickAction.Character('3')),
+    key("Y", "y", QuickAction.Character('y')),
+    key("N", "n", QuickAction.Character('n')),
+    // A bare line feed (what Ctrl+J types): Claude Code and Codex both read it
+    // as "new line without sending", which a touch keyboard's Enter cannot say.
+    // It is sent as the character, not as Ctrl+J, which the emulator would
+    // encode as an escape sequence.
+    key("⇧⏎", "New line without sending", QuickAction.Chord(0, '\n')),
+  ),
+  // Interrupting, and what else a touch keyboard lacks.
+  listOf(
+    key("^C", "Control C", QuickAction.Chord(VTERM_MOD_CTRL, 'c')),
+    key("^D", "Control D", QuickAction.Chord(VTERM_MOD_CTRL, 'd')),
+    key("/", "Slash", QuickAction.Character('/')),
+    key("Paste", "Paste from the clipboard", QuickAction.Paste),
+    QuickSlot.Modifier(ModifierKey.Alt),
+    QuickSlot.Modifier(ModifierKey.Shift),
+  ),
+  // Moving around.
+  listOf(
+    key("←", "Left", QuickAction.Key(VTermKey.LEFT)),
+    key("→", "Right", QuickAction.Key(VTermKey.RIGHT)),
+    key("Home", "Home", QuickAction.Key(VTermKey.HOME)),
+    key("End", "End", QuickAction.Key(VTermKey.END)),
+    key("PgUp", "Page up", QuickAction.Key(VTermKey.PAGEUP)),
+    key("PgDn", "Page down", QuickAction.Key(VTermKey.PAGEDOWN)),
+  ),
 )
+
+/** Every key the bar and the panel offer, for tests and the tabletop deck. */
+val ALL_QUICK_KEYS: List<QuickKeySpec> =
+  (BAR_KEY_GROUPS + MORE_KEY_GROUPS).flatten().filterIsInstance<QuickSlot.Key>().map { it.spec } + ENTER_KEY
 
 /**
  * Send [action] to [sink]. [clipboard] is read only for [QuickAction.Paste].

@@ -37,11 +37,11 @@ class SettingsStore(context: Context) {
     prefs.edit().putBoolean(KEY_TERMINAL_CLIPBOARD, enabled).apply()
   }
 
-  /** Whether the quick bar shows its second row (modifiers, navigation, paste). */
-  fun quickBarSecondRow(): Boolean = prefs.getBoolean(KEY_QUICK_BAR_SECOND_ROW, true)
+  /** Whether the quick bar's "more keys" panel is open. */
+  fun quickBarMoreKeys(): Boolean = prefs.getBoolean(KEY_QUICK_BAR_MORE_KEYS, false)
 
-  fun setQuickBarSecondRow(shown: Boolean) {
-    prefs.edit().putBoolean(KEY_QUICK_BAR_SECOND_ROW, shown).apply()
+  fun setQuickBarMoreKeys(shown: Boolean) {
+    prefs.edit().putBoolean(KEY_QUICK_BAR_MORE_KEYS, shown).apply()
   }
 
   /** Whether the session sidebar is collapsed to a rail on wide windows. */
@@ -76,7 +76,9 @@ class SettingsStore(context: Context) {
     private const val KEY_NOTIFICATIONS = "notifications_enabled"
     private const val KEY_CHAT_LAUNCH_FLAGS = "chat_launch_flags"
     private const val KEY_SIDEBAR_COLLAPSED = "sidebar_collapsed"
-    private const val KEY_QUICK_BAR_SECOND_ROW = "quick_bar_second_row"
+    // A new key for the redesigned bar: it starts collapsed whatever the old
+    // second-row choice was.
+    private const val KEY_QUICK_BAR_MORE_KEYS = "quick_bar_more_keys"
     private const val KEY_TERMINAL_CLIPBOARD = "terminal_clipboard"
     private const val KEY_COLLAPSED_HOSTS = "collapsed_hosts"
   }
