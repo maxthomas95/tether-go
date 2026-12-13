@@ -69,21 +69,30 @@ def unwrap(lines: list[str]) -> list[str]:
     return out
 
 
+# The release key's certificate. The release workflow refuses to publish an APK
+# signed with anything else; keep the two in step.
+SIGNING_CERT_SHA256 = "5ced92c8ff3b28a4d0e6439b0720adba529e40e2e4d540009efc88ced2c83965"
+
+
 def install_section(tag: str, repo: str) -> list[str]:
     return [
         "## Installing",
         "",
-        "This APK is debug-signed for sideloading; release signing is not configured yet. "
-        "Each build is signed with a different debug key, so Android will not install it "
-        "over an earlier build: uninstall the previous build first. Saved hosts, keys and "
-        "sessions are removed with it.",
+        "Every release from v0.1.0-beta.5 on is signed with the same Tether Go release "
+        "key, so it installs over the previous one and keeps saved hosts, keys and "
+        "sessions. Earlier releases were debug-signed: if one of those is installed, "
+        "uninstall it first, in every profile it is installed in (Android refuses the "
+        "update while any copy with another signature remains).",
         "",
         "Verify the download before installing:",
         "",
         "```bash",
         "sha256sum -c SHA256SUMS",
         f"gh attestation verify tether-go-{tag}.apk --repo {repo}",
+        f"apksigner verify --print-certs tether-go-{tag}.apk",
         "```",
+        "",
+        f"The signing certificate's SHA-256 digest is `{SIGNING_CERT_SHA256}`.",
     ]
 
 

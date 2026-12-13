@@ -37,8 +37,13 @@ host_auth_log() { docker logs "$RIG_HOST_CONTAINER" 2>&1 | grep -E "Accepted|Fai
 
 ui() { python -I "$RIG_DIR/ui.py" "$@" 2>&1; }
 focus() { "$ADB" shell dumpsys window | grep mCurrentFocus | grep -o "u0 [^}]*"; }
-app_start() { "$ADB" shell am start -n com.tether.go/.MainActivity >/dev/null 2>&1; sleep "${1:-3}"; }
-app_install() { "$ADB" install -r "$RIG_DIR/../../app/build/outputs/apk/debug/app-debug.apk" 2>&1 | tail -1; }
+# Debug builds are com.tether.go.dev; set TETHER_RIG_PACKAGE=com.tether.go to
+# drive a release build. Activity names keep the com.tether.go namespace.
+RIG_PACKAGE="${TETHER_RIG_PACKAGE:-com.tether.go.dev}"
+app_start() { "$ADB" shell am start -n "$RIG_PACKAGE/com.tether.go.MainActivity" >/dev/null 2>&1; sleep "${1:-3}"; }
+# Installs the debug build, or the APK given. --user 0 keeps it out of any
+# secondary profile, where a leftover copy would block later installs.
+app_install() { "$ADB" install -r --user 0 "${1:-$RIG_DIR/../../app/build/outputs/apk/debug/app-debug.apk}" 2>&1 | tail -1; }
 
 ime_shown() { "$ADB" shell dumpsys input_method | grep -q "mInputShown=true"; }
 # Close the on-screen keyboard. Never send a bare back key for this: with no

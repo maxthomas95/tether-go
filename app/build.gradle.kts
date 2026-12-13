@@ -28,9 +28,16 @@ android {
 
   buildTypes {
     debug {
+      // Debug builds are signed with whichever machine's debug key built them.
+      // A separate package lets them install beside the release app instead
+      // of being refused over it (or blocking it) for a signature mismatch.
+      applicationIdSuffix = ".dev"
+      versionNameSuffix = "-dev"
       enableUnitTestCoverage = true
     }
     release {
+      // Left unsigned here: the release workflow signs the APK in a job that
+      // runs no Gradle or project code. See RELEASE.md.
       isMinifyEnabled = true
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),

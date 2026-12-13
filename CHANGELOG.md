@@ -13,6 +13,16 @@ This project follows a human-maintained changelog. Dates use `YYYY-MM-DD`.
   API 37.1, which Compose 1.13 requires; the target SDK stays at 36, so
   runtime behavior on the phone is not opted in to anything new.
 - Updated Bouncy Castle from 1.85 to 1.87.
+- Releases are now signed with a permanent Tether Go release key. From
+  v0.1.0-beta.5 on, each release installs over the previous one and keeps
+  saved hosts, keys and sessions. Moving from beta.4 or earlier takes one last
+  uninstall, in every profile the app is installed in: Android refuses the
+  update while any copy signed with another key remains.
+- Releases are now release builds: not debuggable, and shrunk with R8 to
+  about half the size (17 MB, from 36 MB). Class names are kept, so stack
+  traces in logcat stay readable.
+- Development builds are a separate app, `com.tether.go.dev` ("Tether Go
+  Dev"), so one installed for testing no longer blocks installing a release.
 
 ## [0.1.0-beta.4] - 2026-12-11
 

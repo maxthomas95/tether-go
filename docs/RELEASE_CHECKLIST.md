@@ -71,11 +71,12 @@ Current dry-run passes:
 
 ## Debug Artifact Distribution
 
-The v0.1 candidate is intentionally debug-signed for trusted sideload testers.
-Release signing and app-store distribution remain out of scope until the public
-release path is designed.
+The July dry-run candidate below was debug-signed for trusted sideload
+testers. Tagged pre-releases are now signed with the release key (see
+[RELEASE.md](../RELEASE.md#signing)); app-store distribution remains out of
+scope until the public release path is designed.
 
-Current dry-run handoff:
+July dry-run handoff:
 
 1. Build from a clean release-candidate branch:
 
@@ -102,13 +103,14 @@ Current dry-run handoff:
    notes.
 
 Tagged pre-releases follow [RELEASE.md](../RELEASE.md): a `v*` tag on `main`
-makes the `Release` workflow test, build, checksum, attest and publish
-`tether-go-<tag>.apk` as a debug-signed GitHub pre-release.
+makes the `Release` workflow test, build, sign, checksum, attest and publish
+`tether-go-<tag>.apk` as a release-signed GitHub pre-release.
 
 ## Before First Public Release
 
-- [ ] Release signing approach documented.
-- [ ] Signing keys excluded from the repo.
+- [x] Release signing approach documented ([RELEASE.md](../RELEASE.md#signing)).
+- [x] Signing keys excluded from the repo (Actions environment secrets, with an
+  encrypted backup held outside GitHub).
 - [ ] Dependency licenses reviewed.
 - [ ] Host key verification tested.
 - [ ] Private key storage reviewed.
@@ -136,8 +138,8 @@ Current debug build checks:
 ./gradlew assembleDebug
 ```
 
-Release signing is not configured yet. Do not use or document release APK
-commands until the signing approach exists.
+`./gradlew assembleRelease` builds the unsigned, R8-shrunk release APK. Only
+the `Release` workflow signs it; see [RELEASE.md](../RELEASE.md#signing).
 
 ## Debug Smoke Test
 

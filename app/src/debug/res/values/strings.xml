@@ -1,0 +1,4 @@
+<resources>
+  <!-- Debug builds install beside the release app; name them apart. -->
+  <string name="app_name">Tether Go Dev</string>
+</resources>

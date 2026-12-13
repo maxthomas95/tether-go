@@ -1,10 +1,12 @@
 name: Release
 
-# Pushing a release tag builds that exact commit, runs the checks, attests the
-# APK and publishes it as a GitHub pre-release. See RELEASE.md.
+# Pushing a release tag builds that exact commit, runs the checks, signs the
+# APK with the release key, attests it and publishes it as a GitHub
+# pre-release. See RELEASE.md.
 #
-# Release signing is not configured, so every tag produces a debug-signed APK
-# for sideloading and every release is marked pre-release.
+# The build job runs Gradle and project code but never sees the signing key.
+# The sign job holds the key and runs no project code: it checks nothing out
+# and only uses the Android SDK's apksigner on the built APK.
 on:
   push:
     tags: ['v*']
@@ -27,8 +29,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -84,21 +84,101 @@ jobs:
       - name: Run unit tests and Android lint
         run: ./gradlew test lint --no-daemon
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Build the unsigned release APK
+        run: ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare release assets and checksums
+      - name: Upload the unsigned APK for signing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk-${{ github.ref_name }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes-${{ github.ref_name }}
+          path: out/notes/notes.md
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    name: Sign and attest APK
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The signing secrets live in this environment, which only v* tags can use.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # Nothing is checked out here: the signing key never meets Gradle, its
+      # plugins or any project code.
+      - name: Download the unsigned APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-apk-${{ github.ref_name }}
+          path: out/unsigned/
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android build tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: build-tools;36.0.0
+
+      - name: Sign the APK and check its certificate
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          SIGNING_KEYSTORE: ${{ secrets.TETHER_GO_SIGNING_KEYSTORE }}
+          SIGNING_PASSWORD: ${{ secrets.TETHER_GO_SIGNING_PASSWORD }}
+          SIGNING_KEY_ALIAS: tether-go
+          # Keep in step with SIGNING_CERT_SHA256 in tools/release/release_notes.py.
+          # A different certificate would stop every update installing.
+          EXPECTED_CERT_SHA256: 5ced92c8ff3b28a4d0e6439b0720adba529e40e2e4d540009efc88ced2c83965
         run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_KEYSTORE" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::The release environment is missing TETHER_GO_SIGNING_KEYSTORE or TETHER_GO_SIGNING_PASSWORD. See RELEASE.md."
+            exit 1
+          fi
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          keystore="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077 && printf '%s' "$SIGNING_KEYSTORE" | base64 -d > "$keystore")
+
           mkdir -p out/release
-          cp app/build/outputs/apk/debug/app-debug.apk "out/release/tether-go-$RELEASE_TAG.apk"
+          apk="out/release/tether-go-$RELEASE_TAG.apk"
+          # Passwords go through the environment, never the command line.
+          "$tools/apksigner" sign \
+            --ks "$keystore" --ks-type PKCS12 --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_PASSWORD --key-pass env:SIGNING_PASSWORD \
+            --v4-signing-enabled false \
+            --out "$apk" out/unsigned/app-release-unsigned.apk
+          rm -f "$keystore"
+
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certs.txt"
+          signers="$(grep -c '^Signer #[0-9]* certificate DN:' "$RUNNER_TEMP/certs.txt" || true)"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt")"
+          if [ "$signers" != 1 ] || [ "$actual" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Signed with $signers signer(s), certificate '$actual'; expected one signer, $EXPECTED_CERT_SHA256."
+            exit 1
+          fi
+          echo "Signed with the release certificate $actual."
+
           cd out/release
           sha256sum "tether-go-$RELEASE_TAG.apk" > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Attest the verified APK
-        id: attest
+      - name: Attest the signed APK
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: out/release/SHA256SUMS
@@ -111,17 +191,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload the release notes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-notes-${{ github.ref_name }}
-          path: out/notes/notes.md
-          if-no-files-found: error
-          retention-days: 30
-
   publish:
     name: Publish pre-release
-    needs: build
+    needs: [build, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
