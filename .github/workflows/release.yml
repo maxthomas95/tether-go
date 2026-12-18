@@ -118,7 +118,7 @@ jobs:
       # Nothing is checked out here: the signing key never meets Gradle, its
       # plugins or any project code.
       - name: Download the unsigned APK
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-apk-${{ github.ref_name }}
           path: out/unsigned/
@@ -201,13 +201,13 @@ jobs:
     steps:
       # Nothing is checked out here: no project code runs with write access.
       - name: Download the verified assets
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-${{ github.ref_name }}
           path: out/release/
 
       - name: Download the release notes
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes-${{ github.ref_name }}
           path: out/notes/
